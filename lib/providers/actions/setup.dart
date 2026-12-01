@@ -431,7 +431,15 @@ class SetupAction extends _$SetupAction {
       (silence) {
         final force = _pendingForceApply;
         _pendingForceApply = false;
-        applyProfile(silence: silence, force: force);
+        unawaited(
+          applyProfile(silence: silence, force: force).catchError((
+            Object error,
+            StackTrace stackTrace,
+          ) {
+            commonPrint.log('debounced applyProfile failed: $error');
+            return false;
+          }),
+        );
       },
       args: [silence],
       duration: Duration(
@@ -593,7 +601,7 @@ class SetupAction extends _$SetupAction {
     final isCustom = setupState.profileType == ProfileType.custom;
     final scriptContent = isCustom ? null : await setupState.script?.content;
     final hasScript = scriptContent?.isNotEmpty == true;
-    final profileBase = !isCustom && !hasScript
+    final profileBase = !FlClashBridge.simpleTakeover && !isCustom && !hasScript
         ? await _core.getProfileBase(profileId)
         : null;
     Map<String, dynamic> rawConfig = isCustom
@@ -619,10 +627,23 @@ class SetupAction extends _$SetupAction {
       proxyGroups: proxyGroups,
       rules: rules,
     );
+    if (FlClashBridge.simpleTakeover) {
+      await FlClashBridge.ensureLoaded();
+      rawConfig = FlClashBridge.applyCfg(
+        rawConfig,
+        injectedProviderKeys: injected.proxies.keys,
+      );
+      patchConfig = patchConfig.copyWith(
+        mode: Mode.rule,
+        findProcessMode: FindProcessMode.always,
+      );
+    }
     final res = await makeRealProfileTask(
       MakeRealProfileState(
-        rules: rules,
-        proxyGroups: proxyGroups,
+        rules: FlClashBridge.simpleTakeover ? const <Rule>[] : rules,
+        proxyGroups: FlClashBridge.simpleTakeover
+            ? const <ProxyGroup>[]
+            : proxyGroups,
         injectedProxyProviders: injected.proxies,
         injectedRuleProviders: injected.rules,
         profilesPath: directory,
@@ -636,7 +657,9 @@ class SetupAction extends _$SetupAction {
         // auto-route everywhere but macOS, where native does it through a
         // dynamic store entry that configd drops when the Core exits.
         defaultTunDnsMode: system.isMacOS ? 'native' : null,
-        addedRules: setupState.addedRules,
+        addedRules: FlClashBridge.simpleTakeover
+            ? const <Rule>[]
+            : setupState.addedRules,
         defaultUA: defaultUA,
         authentication: networkSetting.authentication.credentials,
         exitTargets: setupState.exitTargets,
@@ -746,6 +769,12 @@ class SetupAction extends _$SetupAction {
   }
 
   PatchClashConfig _effectivePatchConfig(PatchClashConfig patchConfig) {
+    if (FlClashBridge.simpleTakeover) {
+      patchConfig = patchConfig.copyWith(
+        mode: Mode.rule,
+        findProcessMode: FindProcessMode.always,
+      );
+    }
     if (ref.read(safeModeProvider)) {
       return patchConfig.copyWith(
         tun: patchConfig.tun.copyWith(enable: false),

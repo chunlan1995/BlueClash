@@ -1,25 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Logo glyph: two bars and a dot on a 30° lattice, pitch 61.76, radius 23.16.
-     The Android notification drawables ic.xml and ic_service.xml carry the same geometry as fill paths. -->
 <svg width="240" height="240" viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
   <title>glyph</title>
-  <defs>
-    <linearGradient id="top" x1="0" y1="8.31" x2="0" y2="124.11" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#726BF1"/>
-      <stop offset="1" stop-color="#5B5EE1"/>
-    </linearGradient>
-    <linearGradient id="mid" x1="0" y1="96.53" x2="0" y2="177.59" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4183F2"/>
-      <stop offset="1" stop-color="#1C76E0"/>
-    </linearGradient>
-    <linearGradient id="dot" x1="0" y1="184.76" x2="0" y2="231.08" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#66B6F4"/>
-      <stop offset="1" stop-color="#4FA8E1"/>
-    </linearGradient>
-  </defs>
-  <g stroke-width="46.32" stroke-linecap="round">
-    <line x1="59.68" y1="100.95" x2="180.02" y2="31.47" stroke="url(#top)"/>
-    <line x1="90.56" y1="154.43" x2="150.74" y2="119.69" stroke="url(#mid)"/>
-  </g>
-  <circle cx="121.44" cy="207.92" r="23.16" fill="url(#dot)"/>
+  <path fill="#38BDF8" d="M66,92L80,92L77,128L75,166L59,166L62,128Z"/>
+  <path fill="#38BDF8" d="M71,88L54,66L34,54L20,54L32,68L50,82L66,92Z"/>
+  <path fill="#38BDF8" d="M69,91L46,84L24,88L13,100L30,99L50,98L66,96Z"/>
+  <path fill="#38BDF8" d="M72,86L66,60L54,38L42,30L47,48L58,68L68,88Z"/>
+  <path fill="#38BDF8" d="M74,86L89,62L105,48L115,48L105,62L89,76L78,90Z"/>
+  <path fill="#38BDF8" d="M76,90L93,81L106,82L112,89L98,92L86,93L76,96Z"/>
+  <path fill="#0EA5E9" d="M136,32L149,50L163,76L174,107L179,138L178,163L132,163L135,122L137,78Z"/>
+  <path fill="#0EA5E9" d="M121,80L119,122L116,163L94,163L105,122Z"/>
+  <path fill="#0284C7" d="M18,184L48,174L82,174L118,182L156,182L192,173L222,180L214,198L184,194L152,200L114,200L80,192L48,193L24,200Z"/>
+  <path fill="#0284C7" d="M46,212L82,206L122,213L162,213L196,205L188,221L158,227L118,227L80,220L52,223Z"/>
 </svg>

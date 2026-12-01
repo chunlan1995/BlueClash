@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:fl_clash/bootstrap.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/window.dart';
+import 'package:fl_clash/custom/flclash_bridge.dart';
+import 'package:fl_clash/custom/smart_guardian.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/manager/hotkey_manager.dart';
@@ -85,6 +87,18 @@ class ApplicationState extends ConsumerState<Application> {
 
   void _initLink() {
     linkManager.initAppLinksListen((url) async {
+      if (FlClashBridge.isWakeupDeepLink(url)) {
+        final gRef = ref.read(guardianProvider.notifier).safeRef;
+        if (gRef != null) {
+          unawaited(FlClashBridge.handleWakeupDeepLink(gRef, url));
+        }
+        return;
+      }
+      if (FlClashBridge.isQrBackupPayload(url)) {
+        unawaited(window?.show());
+        FlClashBridge.receiveExternalQrBackup(url);
+        return;
+      }
       unawaited(window?.show());
       final message = currentAppLocalizations.createProfileFromUrlTip(url);
       final parts = message.split(url);

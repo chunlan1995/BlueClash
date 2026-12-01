@@ -8,6 +8,31 @@ import 'desktop/model.dart';
 import 'method.dart';
 import 'spill.dart';
 
+const _sensitiveCoreLogKeys = {
+  'secret',
+  'authentication',
+  'age-secret-key',
+  'overlay',
+  'password',
+  'token',
+};
+
+Object? redactCoreArguments(Object? value) {
+  if (value is Map) {
+    return {
+      for (final entry in value.entries)
+        entry.key:
+            _sensitiveCoreLogKeys.contains(entry.key.toString().toLowerCase())
+            ? '<redacted>'
+            : redactCoreArguments(entry.value),
+    };
+  }
+  if (value is List) {
+    return [for (final item in value) redactCoreArguments(item)];
+  }
+  return value;
+}
+
 /// A method answers its result or throws: a [CoreMethodException] for what the
 /// Core reports or a Core out of reach, a [TimeoutException] for no answer.
 abstract class CoreHandlerInterface {
@@ -35,7 +60,8 @@ abstract class CoreHandlerInterface {
     return await handleWatch(
       onStart: () {
         commonPrint.log(
-          'Invoke method ${method.wireName} ${DateTime.now()} $arguments',
+          'Invoke method ${method.wireName} ${DateTime.now()} '
+          '${redactCoreArguments(arguments)}',
         );
       },
       function: () => invokeMethod(

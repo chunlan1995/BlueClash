@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/custom/flclash_bridge.dart';
+import 'package:fl_clash/custom/smart_guardian.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/common.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
-import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/widgets.dart';
@@ -121,10 +122,11 @@ class _HotKeyManagerState extends ConsumerState<HotKeyManager> {
   Future<void> _handleHotKeyAction(HotAction action) async {
     final commonAction = ref.read(commonActionProvider.notifier);
     final systemAction = ref.read(systemActionProvider.notifier);
-    final setupAction = ref.read(setupActionProvider.notifier);
     switch (action) {
       case HotAction.mode:
-        commonAction.updateMode();
+        unawaited(
+          ref.read(guardianProvider.notifier).setFbDir(!FlClashBridge.fbDir),
+        );
       case HotAction.start:
         commonAction.toggleRunning();
       case HotAction.view:
@@ -134,23 +136,18 @@ class _HotKeyManagerState extends ConsumerState<HotKeyManager> {
       case HotAction.tun:
         systemAction.updateTun();
       case HotAction.ruleMode:
-        setupAction.changeMode(Mode.rule);
+        unawaited(ref.read(guardianProvider.notifier).setFbDir(false));
       case HotAction.globalMode:
-        setupAction.changeMode(Mode.global);
+        unawaited(ref.read(guardianProvider.notifier).setFbDir(false));
       case HotAction.directMode:
-        setupAction.changeMode(Mode.direct);
+        unawaited(ref.read(guardianProvider.notifier).setFbDir(true));
       case HotAction.delayTest:
-        unawaited(
-          ref
-              .read(proxiesActionProvider.notifier)
-              .delayTestGroups(ref.read(currentGroupsStateProvider).value),
-        );
+        unawaited(ref.read(guardianProvider.notifier).chkNow());
       case HotAction.updateProfiles:
-        unawaited(
-          globalState.safeRun(
-            ref.read(profilesActionProvider.notifier).updateProfiles,
-          ),
-        );
+        final gRef = ref.read(guardianProvider.notifier).safeRef;
+        if (gRef != null) {
+          unawaited(FlClashBridge.syncAllSubsWithReport(gRef));
+        }
       case HotAction.copyEnv:
         unawaited(systemAction.copyProxyEnv());
       case HotAction.exit:

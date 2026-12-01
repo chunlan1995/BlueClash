@@ -78,7 +78,6 @@ class CoreLib extends CoreHandlerInterface {
       await _service?.shutdown();
       return _superseded(revision);
     }
-    _connectedCompleter.complete(true);
     final String syncError;
     try {
       syncError =
@@ -95,7 +94,11 @@ class CoreLib extends CoreHandlerInterface {
       throw StateError(syncError);
     }
     if (!_wantsSession) {
+      await _disconnect();
       return _superseded(revision);
+    }
+    if (!_connectedCompleter.isCompleted) {
+      _connectedCompleter.complete(true);
     }
     return CoreLifecycleResult(
       revision: revision,
