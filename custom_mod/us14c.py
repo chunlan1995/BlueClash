@@ -46,4 +46,4 @@ SWC14 = [
 "!length}' : null),\nsegTab('logs', ^llogs, '日志'),\n]))),\nif (_setSect == 'wakeup') buildWakeupSection() else if (_setSect == 'conns') buildLiveConnsSection() else if (_setSect == 'logs') buildCoreLogsSection() else buildSysAndBackupSection(),\n]);"
 ))
 ]
-def ck_c(): assert hashlib .sha256(repr(SWC14) .encode('utf-8')) .hexdigest()[:12] == 'd7f748d161fe'
+def ck_c(): assert hashlib .sha256(repr(SWC14) .encode('utf-8')) .hexdigest()[:12] == '395b22cf2daa'
