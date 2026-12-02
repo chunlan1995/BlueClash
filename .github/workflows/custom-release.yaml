@@ -162,6 +162,7 @@ jobs:
 
       - if: matrix.platform == 'android'
         name: Build Android APK
+        shell: bash
         env:
           ANDROID_NDK_HOME: '${{ steps.build-ndk.outputs.ndk-path }}'
           APP_VER: '${{ needs.version.outputs.ver }}'
@@ -169,12 +170,14 @@ jobs:
 
       - if: matrix.platform == 'windows'
         name: Build Windows EXE
+        shell: bash
         env:
           APP_VER: '${{ needs.version.outputs.ver }}'
         run: dart tool/package.dart windows --env stable --tag "v$APP_VER" -v
 
       - if: matrix.platform == 'macos'
         name: Build macOS DMG
+        shell: bash
         env:
           APP_VER: '${{ needs.version.outputs.ver }}'
           FLUTTER_MACOS_ARM64_ONLY: '${{ matrix.arch == ''arm64'' }}'
