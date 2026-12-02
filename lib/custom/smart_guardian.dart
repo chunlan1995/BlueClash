@@ -390,6 +390,10 @@ class GuardianNotifier extends Notifier<GuardianState> {
   Future<void> _boot() async {
     await _B.ensureLoaded();
     if (_disposed) return;
+    while (!_disposed && !_B.isBootReady(ref)) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (_disposed) return;
     await _B.applyInitialV129DefaultsIfNeeded(ref);
     if (_disposed) return;
     ref.read(simpleModeProvider.notifier).setMode(_B.simpleTakeover);

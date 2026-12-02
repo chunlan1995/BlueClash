@@ -6379,8 +6379,10 @@ class FlClashBridge {
   static bool watchRunning(WidgetRef ref) => ref.watch(isStartProvider);
   static bool watchSystemProxy(WidgetRef ref) =>
       ref.watch(networkSettingProvider.select((s) => s.systemProxy));
-  static bool watchTunEnabled(WidgetRef ref) =>
-      ref.watch(patchClashConfigProvider.select((s) => s.tun.enable));
+  static bool watchTunEnabled(WidgetRef ref) => Platform.isAndroid
+      ? ref.watch(vpnSettingProvider.select((s) => s.enable))
+      : ref.watch(patchClashConfigProvider.select((s) => s.tun.enable));
+
   static void setSystemProxy(Ref ref, bool enable) {
     ref
         .read(networkSettingProvider.notifier)
@@ -6390,6 +6392,17 @@ class FlClashBridge {
   }
 
   static void setTunEnabled(Ref ref, bool enable) {
+    if (Platform.isAndroid) {
+      ref
+          .read(vpnSettingProvider.notifier)
+          .update((s) => s.copyWith(enable: enable));
+      if (ref.read(patchClashConfigProvider).tun.enable) {
+        ref
+            .read(patchClashConfigProvider.notifier)
+            .update((s) => s.copyWith.tun(enable: false));
+      }
+      return;
+    }
     ref
         .read(patchClashConfigProvider.notifier)
         .update((s) => s.copyWith.tun(enable: enable));
@@ -7525,16 +7538,29 @@ class FlClashBridge {
     }
   }
 
+  static bool isBootReady(Ref ref) {
+    try {
+      final inited = ref.read(initProvider);
+      final accepted = ref.read(appSettingProvider).acceptedDisclaimerVersion;
+      return inited && accepted >= disclaimerVersion;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> applyInitialV129DefaultsIfNeeded(Ref ref) async {
+    if (Platform.isAndroid) {
+      try {
+        if (ref.read(patchClashConfigProvider).tun.enable) {
+          ref
+              .read(patchClashConfigProvider.notifier)
+              .update((s) => s.copyWith.tun(enable: false));
+        }
+      } catch (_) {}
+    }
     if (v129DefaultsApplied) return;
     v129DefaultsApplied = true;
     fbDir = true;
-    try {
-      setSystemProxy(ref, true);
-    } catch (_) {}
-    try {
-      setTunEnabled(ref, true);
-    } catch (_) {}
     if (Platform.isAndroid) {
       try {
         ref
@@ -7546,6 +7572,13 @@ class FlClashBridge {
                 allowBypass: true,
               ),
             );
+      } catch (_) {}
+    } else {
+      try {
+        setSystemProxy(ref, true);
+      } catch (_) {}
+      try {
+        setTunEnabled(ref, true);
       } catch (_) {}
     }
     await savePrefs();
