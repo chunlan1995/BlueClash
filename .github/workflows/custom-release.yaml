@@ -197,6 +197,7 @@ jobs:
   release:
     name: Publish Release (Android, Windows & macOS)
     needs: [version, build]
+    if: ${{ !cancelled() && needs.version.result == 'success' }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
