@@ -28,6 +28,8 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'blue_skin.dart';
+
 final class _WinProcEntry32W extends ffi.Struct {
   @ffi.Uint32()
   external int dwSize;
@@ -5058,6 +5060,10 @@ class FlClashBridge {
           fbDir = m.containsKey('fbDir') ? (m['fbDir'] == true) : true;
           v129DefaultsApplied = m['v129DefaultsApplied'] == true;
           firstSubWizardDone = m['firstSubWizardDone'] == true;
+          BlueSkinController.instance.restore(
+            m['uiSkin'] is String ? m['uiSkin'] as String : null,
+            m['uiAmbient'] is bool ? m['uiAmbient'] as bool : null,
+          );
           wakeupEnabled = m['wakeupEnabled'] != false;
           wakeupActionMode =
               '${m['wakeupActionMode'] ?? 'direct_start'}' == 'wake_app_first'
@@ -5675,6 +5681,8 @@ class FlClashBridge {
           'fbDir': fbDir,
           'v129DefaultsApplied': v129DefaultsApplied,
           'firstSubWizardDone': firstSubWizardDone,
+          'uiSkin': BlueSkinController.instance.skin.id.name,
+          'uiAmbient': BlueSkinController.instance.ambient,
           'wakeupEnabled': wakeupEnabled,
           'wakeupActionMode': wakeupActionMode,
           'wakeupAutoStop': wakeupAutoStop,

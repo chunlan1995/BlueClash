@@ -27,8 +27,9 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
     return wrapB(
       DecoratedBox(
         decoration: _rBox(
-          dk ? const Color(0xF2181F2E) : const Color(0xF7FFFFFF),
+          _skToastBg(c, dk ? const Color(0xF2181F2E) : const Color(0xF7FFFFFF)),
           22,
+          role: SkinRole.card,
           border: accent.withValues(alpha: 0.45),
           borderWidth: 1.1,
           shadows: _e2Shadows(c),
@@ -747,7 +748,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                           color: sel ? _cWht : _cD,
                                         )
                                       else if (sel)
-                                        const GlyphIcon(
+                                        GlyphIcon(
                                           AppGlyphs.check,
                                           size: 13.5,
                                           color: _cWht,
@@ -1246,7 +1247,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                           ),
                                           8,
                                         ),
-                                        child: const SizedBox.square(
+                                        child: SizedBox.square(
                                           dimension: 24,
                                           child: Center(
                                             child: GlyphIcon(
@@ -1598,7 +1599,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                                               spacing: 8,
                                                               children: <Widget>[
                                                                 if (curBound)
-                                                                  const GlyphIcon(
+                                                                  GlyphIcon(
                                                                     AppGlyphs
                                                                         .check,
                                                                     size: 14,
@@ -2104,7 +2105,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                                         'info',
                                                       );
                                                     },
-                                                    child: const GlyphIcon(
+                                                    child: GlyphIcon(
                                                       AppGlyphs.close,
                                                       size: 12,
                                                       color: _cR,
@@ -2459,7 +2460,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                       child: Row(
                                         spacing: 8,
                                         children: <Widget>[
-                                          const GlyphIcon(
+                                          GlyphIcon(
                                             AppGlyphs.warning,
                                             size: 15,
                                             color: _cR,
@@ -2812,12 +2813,12 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                                         Alignment.centerLeft,
                                                     child: FractionallySizedBox(
                                                       widthFactor: ratio,
-                                                      child: const DecoratedBox(
+                                                      child: DecoratedBox(
                                                         decoration:
                                                             BoxDecoration(
                                                               gradient: _gPri,
                                                             ),
-                                                        child: SizedBox(
+                                                        child: const SizedBox(
                                                           height: 6,
                                                         ),
                                                       ),
@@ -3407,7 +3408,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                                   extras[i],
                                                 ),
                                               ),
-                                              child: const GlyphIcon(
+                                              child: GlyphIcon(
                                                 AppGlyphs.close,
                                                 size: 12,
                                                 color: _cR,
@@ -3549,8 +3550,8 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
               GestureDetector(
                 behavior: _hOp,
                 onTap: () => unawaited(ntf.removeCountryWhitelistEntry(app.id)),
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
                   child: GlyphIcon(AppGlyphs.close, size: 14, color: _cR),
                 ),
               ),
@@ -3828,8 +3829,8 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                         onTap: () => unawaited(
                                           ntf.rmVendorCustomApp(v.id, r.itemId),
                                         ),
-                                        child: const Padding(
-                                          padding: EdgeInsets.all(4),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(4),
                                           child: GlyphIcon(
                                             AppGlyphs.close,
                                             size: 14,
@@ -3918,8 +3919,8 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                   GestureDetector(
                     behavior: _hOp,
                     onTap: () => unawaited(ntf.rmCustomBrowserEnv(b.id)),
-                    child: const Padding(
-                      padding: EdgeInsets.all(4),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
                       child: GlyphIcon(AppGlyphs.close, size: 14, color: _cR),
                     ),
                   ),
@@ -6125,7 +6126,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                               mainAxisSize: MainAxisSize.min,
                               spacing: 4,
                               children: <Widget>[
-                                const GlyphIcon(
+                                GlyphIcon(
                                   AppGlyphs.arrowUp,
                                   size: 13.5,
                                   color: _cR,
@@ -6202,7 +6203,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                               mainAxisSize: MainAxisSize.min,
                               spacing: 4,
                               children: <Widget>[
-                                const GlyphIcon(
+                                GlyphIcon(
                                   AppGlyphs.arrowDown,
                                   size: 13.5,
                                   color: _cW,
@@ -6507,7 +6508,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                       _cR.withValues(alpha: dk ? 0.18 : 0.11),
                                       10,
                                     ),
-                                    child: const SizedBox.square(
+                                    child: SizedBox.square(
                                       dimension: 32,
                                       child: Center(
                                         child: GlyphIcon(
@@ -6566,7 +6567,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                       child: Row(
                                         spacing: 8,
                                         children: <Widget>[
-                                          const GlyphIcon(
+                                          GlyphIcon(
                                             AppGlyphs.warning,
                                             size: 15,
                                             color: _cR,
@@ -6937,7 +6938,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                 _cR.withValues(alpha: 0.14),
                                 12,
                               ),
-                              child: const SizedBox.square(
+                              child: SizedBox.square(
                                 dimension: 36,
                                 child: Center(
                                   child: GlyphIcon(
@@ -7128,7 +7129,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                     child: Row(
                                       spacing: 8,
                                       children: <Widget>[
-                                        const GlyphIcon(
+                                        GlyphIcon(
                                           AppGlyphs.warning,
                                           size: 15,
                                           color: _cR,
@@ -7686,8 +7687,9 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
       required String title,
       required bool val,
       required VoidCallback onToggle,
-      Color accent = _cP,
+      Color? accent,
     }) {
+      final ac = accent ?? _cP;
       return GestureDetector(
         behavior: _hOp,
         onTap: () {
@@ -7703,9 +7705,9 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
               child: Row(
                 spacing: 10,
                 children: <Widget>[
-                  GlyphIcon(glyph, size: 16, color: val ? accent : _mu(c)),
+                  GlyphIcon(glyph, size: 16, color: val ? ac : _mu(c)),
                   Expanded(child: Text(title, style: _sC1(c))),
-                  _sw(val, accent, () {
+                  _sw(val, ac, () {
                     HapticFeedback.selectionClick();
                     onToggle();
                   }),
@@ -7831,6 +7833,12 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                   themeChip(ThemeMode.dark, AppGlyphs.pureBlack, '深色'),
                 ],
               ),
+              if (_sk.fixedBrightness)
+                _txt(
+                  c,
+                  '当前主题「${_sk.name}」固定为${_isDk(c) ? '深色' : '浅色'}外观，切回其他主题后此处设置生效。',
+                  cap: true,
+                ),
               if (themeCfg.mode != ThemeMode.light)
                 slimSwRow(
                   glyph: AppGlyphs.pureBlack,
@@ -8024,7 +8032,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                             _cR.withValues(alpha: 0.12),
                                             8,
                                           ),
-                                          child: const SizedBox.square(
+                                          child: SizedBox.square(
                                             dimension: 24,
                                             child: Center(
                                               child: GlyphIcon(
@@ -8056,6 +8064,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 14,
           children: <Widget>[
+            _skinGalleryCard(c),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 14,
@@ -8078,6 +8087,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: <Widget>[
+          _skinGalleryCard(c),
           backupCard,
           themeCard,
           bootCard,
@@ -8299,7 +8309,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                       _cR.withValues(alpha: 0.12),
                                       8,
                                     ),
-                                    child: const SizedBox.square(
+                                    child: SizedBox.square(
                                       dimension: 26,
                                       child: Center(
                                         child: GlyphIcon(
@@ -9193,7 +9203,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                             children: <Widget>[
                               DecoratedBox(
                                 decoration: _rBox(_cB, 16, gradient: _gPri),
-                                child: const SizedBox.square(
+                                child: SizedBox.square(
                                   dimension: 44,
                                   child: Center(
                                     child: _SpinningGlyph(
@@ -9633,7 +9643,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                 child: SizedBox.square(
                                   dimension: 196,
                                   child: matrix.isEmpty
-                                      ? const Center(
+                                      ? Center(
                                           child: _SpinningGlyph(
                                             glyph: AppGlyphs.sync,
                                             size: 22,

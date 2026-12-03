@@ -21,66 +21,71 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/icons/glyph.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import 'blue_skin.dart';
+import 'blue_skin_paint.dart';
 import 'flclash_bridge.dart';
 import 'smart_guardian.dart';
 part 'simple_workbench_cards.dart';
+part 'simple_workbench_skin.dart';
 
 typedef _FB = FlClashBridge;
 final bool _kDesktop =
     Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 final bool _kSkiaThrottle = Platform.isWindows || Platform.isLinux;
 List<BoxShadow> _e1Shadows(BuildContext context) =>
-    context.colorScheme.brightness == Brightness.dark
-    ? const <BoxShadow>[
-        BoxShadow(
-          color: Color(0x38000000),
-          offset: Offset(0, 4),
-          blurRadius: 12,
-        ),
-        BoxShadow(
-          color: Color(0x20000000),
-          offset: Offset(0, 1),
-          blurRadius: 3,
-        ),
-      ]
-    : const <BoxShadow>[
-        BoxShadow(
-          color: Color(0x100F172A),
-          offset: Offset(0, 4),
-          blurRadius: 12,
-        ),
-        BoxShadow(
-          color: Color(0x080F172A),
-          offset: Offset(0, 1),
-          blurRadius: 3,
-        ),
-      ];
+    _skShadows(1) ??
+    (context.colorScheme.brightness == Brightness.dark
+        ? const <BoxShadow>[
+            BoxShadow(
+              color: Color(0x38000000),
+              offset: Offset(0, 4),
+              blurRadius: 12,
+            ),
+            BoxShadow(
+              color: Color(0x20000000),
+              offset: Offset(0, 1),
+              blurRadius: 3,
+            ),
+          ]
+        : const <BoxShadow>[
+            BoxShadow(
+              color: Color(0x100F172A),
+              offset: Offset(0, 4),
+              blurRadius: 12,
+            ),
+            BoxShadow(
+              color: Color(0x080F172A),
+              offset: Offset(0, 1),
+              blurRadius: 3,
+            ),
+          ]);
 List<BoxShadow> _e2Shadows(BuildContext context) =>
-    context.colorScheme.brightness == Brightness.dark
-    ? const <BoxShadow>[
-        BoxShadow(
-          color: Color(0x52000000),
-          offset: Offset(0, 8),
-          blurRadius: 22,
-        ),
-        BoxShadow(
-          color: Color(0x2E000000),
-          offset: Offset(0, 2),
-          blurRadius: 6,
-        ),
-      ]
-    : const <BoxShadow>[
-        BoxShadow(
-          color: Color(0x180F172A),
-          offset: Offset(0, 8),
-          blurRadius: 22,
-        ),
-        BoxShadow(
-          color: Color(0x0D0F172A),
-          offset: Offset(0, 2),
-          blurRadius: 6,
-        ),
-      ];
+    _skShadows(2) ??
+    (context.colorScheme.brightness == Brightness.dark
+        ? const <BoxShadow>[
+            BoxShadow(
+              color: Color(0x52000000),
+              offset: Offset(0, 8),
+              blurRadius: 22,
+            ),
+            BoxShadow(
+              color: Color(0x2E000000),
+              offset: Offset(0, 2),
+              blurRadius: 6,
+            ),
+          ]
+        : const <BoxShadow>[
+            BoxShadow(
+              color: Color(0x180F172A),
+              offset: Offset(0, 8),
+              blurRadius: 22,
+            ),
+            BoxShadow(
+              color: Color(0x0D0F172A),
+              offset: Offset(0, 2),
+              blurRadius: 6,
+            ),
+          ]);
 const _bcIslandGlyph = Glyph([
   GlyphPolyline([
     GlyphVertex(12.2, 3.2, 0.7),
@@ -126,23 +131,23 @@ TextStyle _sSb(BuildContext c) => AppTextStyle.subheadline
       color: c.colorScheme.onSurface,
       fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
     );
-const _cB = Color(0xFF2563EB);
-const _cP = Color(0xFF10B981);
-const _cD = Color(0xFF38BDF8);
-const _cV = Color(0xFF8B5CF6);
-const _cW = Color(0xFFF59E0B);
-const _cN = Color(0xFF64748B);
-const _cR = Color(0xFFEF4444);
-const _cWht = Color(0xFFFFFFFF);
-const _gPri = LinearGradient(
+Color get _cB => _sk.primaryFor(_skDk);
+Color get _cP => _sk.success;
+Color get _cD => _sk.accentFor(_skDk);
+Color get _cV => _sk.violet;
+Color get _cW => _sk.warn;
+Color get _cN => _sk.neutral;
+Color get _cR => _sk.danger;
+Color get _cWht => _sk.onPrimary;
+LinearGradient get _gPri => LinearGradient(
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
-  colors: <Color>[Color(0xFF29B6F6), Color(0xFF2563EB)],
+  colors: _sk.gradPrimary,
 );
-const _gRun = LinearGradient(
+LinearGradient get _gRun => LinearGradient(
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
-  colors: <Color>[Color(0xFF10B981), Color(0xFF059669)],
+  colors: _sk.gradRun,
 );
 bool _isCust(VendorSpec v) => v.id.startsWith('custom_');
 String _cleanRegName(String code) {
@@ -225,7 +230,12 @@ class SimpleModeHost extends ConsumerWidget {
         cs = context.colorScheme,
         mqSize = MediaQuery.sizeOf(context);
     if (mqSize.isEmpty) return ColoredBox(color: SurfaceLevel.page.colorOf(cs));
-    return TickerMode(enabled: appVis, child: const SimpleWorkbenchView());
+    return ListenableBuilder(
+      listenable: BlueSkinController.instance,
+      builder: (ctx, child) =>
+          Theme(data: _skinTheme(Theme.of(context)), child: child!),
+      child: TickerMode(enabled: appVis, child: const SimpleWorkbenchView()),
+    );
   }
 }
 
@@ -323,10 +333,16 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
   void didUpdateWidget(covariant _LivingPowerOrb oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.running != widget.running) {
-      _morphCtrl.animateTo(
-        widget.running ? 1.0 : 0.0,
-        curve: Curves.easeOutBack,
-      );
+      final to = widget.running ? 1.0 : 0.0, d = _sk.ms(480);
+      if (d == Duration.zero) {
+        _morphCtrl.value = to;
+      } else {
+        _morphCtrl.animateTo(
+          to,
+          duration: d,
+          curve: _sk.isDefault ? Curves.easeOutBack : _sk.pop,
+        );
+      }
     }
   }
 
@@ -353,28 +369,50 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
           child: AnimatedBuilder(
             animation: Listenable.merge(<Listenable>[_orbitCtrl, _morphCtrl]),
             builder: (ctx, _) {
+              final skin = _sk;
+              final coarse =
+                  skin.motion <= 0 || skin.motionKind == SkinMotion.stepped;
               final rawP = _orbitCtrl.value,
-                  qSteps = (widget.busy || widget.running) ? 320.0 : 160.0,
-                  phase = _kSkiaThrottle
+                  qSteps = coarse
+                      ? 48.0
+                      : ((widget.busy || widget.running) ? 320.0 : 160.0),
+                  phase = (_kSkiaThrottle || coarse)
                       ? (rawP * qSteps).floorToDouble() / qSteps
                       : rawP;
               final morph = _morphCtrl.value.clamp(0.0, 1.0);
-              final breath = widget.busy
+              final custom = SkinOrbPainter.handles(skin.id);
+              final breath = coarse
+                  ? 1.0
+                  : widget.busy
                   ? 1.0 + 0.035 * math.sin(phase * math.pi * 12.0)
                   : (widget.running
                         ? 1.0 + 0.042 * math.sin(phase * math.pi * 4.0)
                         : 0.985 + 0.032 * math.sin(phase * math.pi * 2.0));
-              final ink = (widget.running || widget.busy || morph > 0.45)
+              final ink = custom
+                  ? skinOrbInk(
+                      skin,
+                      running: widget.running || morph > 0.45,
+                      busy: widget.busy,
+                    )
+                  : (widget.running || widget.busy || morph > 0.45)
                   ? _cWht
                   : (widget.dark ? _cD : _cB);
               return CustomPaint(
-                painter: _LivingOrbPainter(
-                  phase: phase,
-                  morph: morph,
-                  running: widget.running,
-                  busy: widget.busy,
-                  dark: widget.dark,
-                ),
+                painter: custom
+                    ? SkinOrbPainter(
+                        skin: skin,
+                        phase: phase,
+                        morph: morph,
+                        running: widget.running,
+                        busy: widget.busy,
+                      )
+                    : _LivingOrbPainter(
+                        phase: phase,
+                        morph: morph,
+                        running: widget.running,
+                        busy: widget.busy,
+                        dark: widget.dark,
+                      ),
                 child: SizedBox.square(
                   dimension: 84,
                   child: Center(
@@ -522,9 +560,12 @@ class _LivingOrbPainter extends CustomPainter {
       ).createShader(rect);
       canvas.drawPath(bodyPath, Paint()..shader = busyGrad);
     } else {
-      final c1 = Color.lerp(idleSurface, const Color(0xFF38BDF8), morph)!;
-      final c2 = Color.lerp(idleRim, const Color(0xFF2563EB), morph)!;
-      final c3 = Color.lerp(idleSurface, const Color(0xFF1D4ED8), morph)!;
+      final deep = _sk.isDefault
+          ? const Color(0xFF1D4ED8)
+          : Color.lerp(_cB, _cV, 0.45)!;
+      final c1 = Color.lerp(idleSurface, _cD, morph)!;
+      final c2 = Color.lerp(idleRim, _cB, morph)!;
+      final c3 = Color.lerp(idleSurface, deep, morph)!;
       final runGrad = LinearGradient(
         begin: gBegin,
         end: gEnd,
@@ -703,9 +744,10 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
   @override
   Widget build(BuildContext context) {
     final dk = context.colorScheme.brightness == Brightness.dark;
-    final accent = widget.isUpload
-        ? const Color(0xFF38BDF8)
-        : (dk ? const Color(0xFF60A5FA) : const Color(0xFF2563EB));
+    final wink = _skWaveInk(widget.isUpload, dk);
+    final accent = wink.line;
+    final skin = _sk;
+    final ins = _skRetro || skin.edge == SkinEdge.bevel ? 3.0 : 1.0;
     final label = widget.isUpload ? '上传' : '下载';
     final glyph = widget.isUpload ? AppGlyphs.arrowUp : AppGlyphs.arrowDown;
     final hasFlow = widget.running && widget.speedBps > 0;
@@ -713,16 +755,17 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
       child: RepaintBoundary(
         child: DecoratedBox(
           decoration: ShapeDecoration(
-            color: SurfaceLevel.block.colorOf(context.colorScheme),
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(22),
-              side: BorderSide(
-                color: hasFlow
-                    ? accent.withValues(alpha: dk ? 0.26 : 0.20)
-                    : context.colorScheme.onSurface.withValues(
-                        alpha: dk ? 0.065 : 0.045,
-                      ),
-              ),
+            color: _skBg(context, SurfaceLevel.block),
+            shape: _skShape(
+              22,
+              role: SkinRole.block,
+              border: hasFlow
+                  ? accent.withValues(alpha: dk ? 0.26 : 0.20)
+                  : (skin.isDefault
+                        ? context.colorScheme.onSurface.withValues(
+                            alpha: dk ? 0.065 : 0.045,
+                          )
+                        : _skLine(SkinRole.block)),
             ),
           ),
           child: SizedBox(
@@ -730,13 +773,13 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
             child: Stack(
               children: <Widget>[
                 Positioned(
-                  left: 1,
-                  right: 1,
-                  bottom: 1,
-                  height: 53,
+                  left: ins,
+                  right: ins,
+                  bottom: ins,
+                  height: 55 - ins * 2,
                   child: ClipRSuperellipse(
-                    borderRadius: const BorderRadius.vertical(
-                      bottom: Radius.circular(21),
+                    borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(skin.isDefault ? 21 : skin.r(21)),
                     ),
                     child: RepaintBoundary(
                       child: AnimatedBuilder(
@@ -762,6 +805,9 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
                               color: accent,
                               running: widget.running,
                               liveSpeed: widget.speedBps.toDouble(),
+                              style: skin.wave,
+                              bg: wink.bg,
+                              grid: wink.grid,
                             ),
                           );
                         },
@@ -782,9 +828,7 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
                           DecoratedBox(
                             decoration: ShapeDecoration(
                               color: accent.withValues(alpha: dk ? 0.16 : 0.10),
-                              shape: RoundedSuperellipseBorder(
-                                borderRadius: BorderRadius.circular(99),
-                              ),
+                              shape: _skShape(99),
                             ),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -882,7 +926,13 @@ class _SmoothWavePainter extends CustomPainter {
     required this.color,
     required this.running,
     required this.liveSpeed,
+    this.style = SkinWave.smooth,
+    this.bg,
+    this.grid,
   });
+  final SkinWave style;
+  final Color? bg;
+  final Color? grid;
   final List<double> samples;
   final double subFrac;
   final double phase;
@@ -894,6 +944,20 @@ class _SmoothWavePainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     if (w <= 4 || h <= 4 || samples.length < 4) return;
+    if (bg != null) canvas.drawRect(Offset.zero & size, Paint()..color = bg!);
+    if (grid != null) {
+      final gp = Paint()
+        ..color = grid!
+        ..strokeWidth = 1;
+      const cell = 11.0;
+      final shift = running ? (subFrac * w / (samples.length - 2)) % cell : 0;
+      for (var x = w - shift; x > 0; x -= cell) {
+        canvas.drawLine(Offset(x, 0), Offset(x, h), gp);
+      }
+      for (var y = h - 1; y > 0; y -= cell) {
+        canvas.drawLine(Offset(0, y), Offset(w, y), gp);
+      }
+    }
     if (!running) {
       final baseY = h - 4.0;
       canvas.drawLine(
@@ -930,6 +994,14 @@ class _SmoothWavePainter extends CustomPainter {
       );
       pts.add(Offset(x, y));
     }
+    if (style == SkinWave.bars) {
+      _bars(canvas, size, pts);
+      return;
+    }
+    if (style == SkinWave.scope) {
+      _scope(canvas, size, pts);
+      return;
+    }
     final path = Path()..moveTo(pts.first.dx, pts.first.dy);
     for (var i = 1; i < pts.length; i++) {
       final p0 = pts[i - 1];
@@ -952,6 +1024,18 @@ class _SmoothWavePainter extends CustomPainter {
       stops: const <double>[0.0, 0.62, 1.0],
     ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawPath(fillPath, Paint()..shader = fillShader);
+    if (style == SkinWave.engrave) {
+      _hatch(canvas, size, fillPath, path);
+    } else if (style == SkinWave.neon) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color.withValues(alpha: liveSpeed > 0 ? 0.5 : 0.25)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      );
+    }
     canvas.drawPath(
       path,
       Paint()
@@ -977,8 +1061,72 @@ class _SmoothWavePainter extends CustomPainter {
     }
   }
 
+  void _bars(Canvas canvas, Size size, List<Offset> pts) {
+    final h = size.height;
+    final bw = math.max(2.0, size.width / (pts.length - 2) * 0.62);
+    final p = Paint()
+      ..color = color.withValues(alpha: liveSpeed > 0 ? 0.88 : 0.45);
+    for (final pt in pts) {
+      canvas.drawRect(
+        Rect.fromLTRB(pt.dx - bw / 2, pt.dy, pt.dx + bw / 2, h),
+        p,
+      );
+    }
+  }
+
+  void _scope(Canvas canvas, Size size, List<Offset> pts) {
+    final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 1; i < pts.length; i++) {
+      path
+        ..lineTo(pts[i].dx, pts[i - 1].dy)
+        ..lineTo(pts[i].dx, pts[i].dy);
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color.withValues(alpha: liveSpeed > 0 ? 1 : 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.square
+        ..strokeJoin = StrokeJoin.miter,
+    );
+    if (liveSpeed > 0) {
+      final tip = pts.last;
+      canvas.drawRect(
+        Rect.fromCenter(
+          center: Offset(size.width - 6, tip.dy.clamp(4.0, size.height - 4)),
+          width: 5,
+          height: 5,
+        ),
+        Paint()..color = color,
+      );
+    }
+  }
+
+  void _hatch(Canvas canvas, Size size, Path fill, Path line) {
+    canvas.save();
+    canvas.clipPath(fill);
+    final hp = Paint()
+      ..color = color.withValues(alpha: 0.26)
+      ..strokeWidth = 0.8;
+    for (var x = -size.height; x < size.width; x += 5) {
+      canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), hp);
+    }
+    canvas.restore();
+    canvas.drawPath(
+      line.shift(const Offset(0, 2.6)),
+      Paint()
+        ..color = color.withValues(alpha: 0.35)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7,
+    );
+  }
+
   @override
   bool shouldRepaint(covariant _SmoothWavePainter old) =>
+      old.style != style ||
+      old.bg != bg ||
+      old.grid != grid ||
       old.running != running ||
       old.liveSpeed != liveSpeed ||
       old.phase != phase ||
@@ -997,12 +1145,16 @@ class _SlidingModeSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final dk = context.colorScheme.brightness == Brightness.dark;
     final fg = context.colorScheme.onSurface;
+    final skin = _sk;
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: SurfaceLevel.inset.colorOf(context.colorScheme),
-        shape: RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: fg.withValues(alpha: dk ? 0.08 : 0.06)),
+        color: _skBg(context, SurfaceLevel.inset),
+        shape: _skShape(
+          20,
+          role: SkinRole.input,
+          border: skin.isDefault
+              ? fg.withValues(alpha: dk ? 0.08 : 0.06)
+              : _skLine(SkinRole.input),
         ),
       ),
       child: SizedBox(
@@ -1016,8 +1168,8 @@ class _SlidingModeSwitch extends StatelessWidget {
                 children: <Widget>[
                   TweenAnimationBuilder<double>(
                     tween: Tween<double>(end: isDirect ? 1.0 : 0.0),
-                    duration: const Duration(milliseconds: 280),
-                    curve: Curves.easeOutCubic,
+                    duration: skin.ms(280),
+                    curve: skin.isDefault ? Curves.easeOutCubic : skin.curve,
                     builder: (ctx, t, _) {
                       return Positioned(
                         left: t * (halfW + 4),
@@ -1027,16 +1179,16 @@ class _SlidingModeSwitch extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: ShapeDecoration(
                             gradient: _gPri,
-                            shape: RoundedSuperellipseBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            shadows: <BoxShadow>[
-                              BoxShadow(
-                                color: _cB.withValues(alpha: 0.28),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
+                            shape: _skShape(16, role: SkinRole.solid),
+                            shadows: skin.isDefault
+                                ? <BoxShadow>[
+                                    BoxShadow(
+                                      color: _cB.withValues(alpha: 0.28),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ]
+                                : _skSolidShadow(_cB),
                           ),
                         ),
                       );
@@ -1156,7 +1308,13 @@ class _AdaptiveGlassDock extends StatelessWidget {
     final cs = context.colorScheme;
     final dk = cs.brightness == Brightness.dark;
     final dockH = isDesktop ? 64.0 : 62.0;
-    final trackBg = _kDesktop
+    final skinCard = _skSurf?.card;
+    final trackBg = skinCard != null
+        ? Color.alphaBlend(
+            skinCard,
+            dk ? const Color(0xE6161D2B) : const Color(0xCCF8FAFC),
+          )
+        : _kDesktop
         ? (dk ? const Color(0xF2151C2B) : const Color(0xF7F8FAFC))
         : (dk ? const Color(0xD9161D2B) : const Color(0xE8F8FAFC));
     final rimCol = cs.onSurface.withValues(alpha: dk ? 0.13 : 0.09);
@@ -1960,9 +2118,9 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   bool _isDk(BuildContext c) => c.colorScheme.brightness == Brightness.dark;
   Color _fg(BuildContext c) => c.colorScheme.onSurface;
   Color _mu(BuildContext c) => c.colorScheme.onSurfaceVariant;
-  Color _cardBg(BuildContext c) => SurfaceLevel.card.colorOf(c.colorScheme);
-  Color _blockBg(BuildContext c) => SurfaceLevel.block.colorOf(c.colorScheme);
-  Color _subBg(BuildContext c) => SurfaceLevel.inset.colorOf(c.colorScheme);
+  Color _cardBg(BuildContext c) => _skBg(c, SurfaceLevel.card);
+  Color _blockBg(BuildContext c) => _skBg(c, SurfaceLevel.block);
+  Color _subBg(BuildContext c) => _skBg(c, SurfaceLevel.inset);
   ShapeDecoration _rBox(
     Color bg,
     double r, {
@@ -1970,14 +2128,19 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     double borderWidth = 1.0,
     Gradient? gradient,
     List<BoxShadow>? shadows,
+    SkinRole? role,
+    bool pressed = false,
+    bool keepRound = false,
   }) => ShapeDecoration(
     color: gradient == null ? bg : null,
     gradient: gradient,
-    shape: RoundedSuperellipseBorder(
-      borderRadius: BorderRadius.circular(r < 1 ? 1 : r),
-      side: border != null
-          ? BorderSide(color: border, width: borderWidth)
-          : BorderSide.none,
+    shape: _skShape(
+      r,
+      border: border,
+      borderWidth: borderWidth,
+      role: role,
+      pressed: pressed,
+      keepRound: keepRound,
     ),
     shadows: shadows,
   );
@@ -1986,8 +2149,13 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     return _rBox(
       _cardBg(c),
       28,
-      border: border ?? _fg(c).withValues(alpha: dk ? 0.08 : 0.055),
+      border:
+          border ??
+          (_sk.isDefault
+              ? _fg(c).withValues(alpha: dk ? 0.08 : 0.055)
+              : _skLine(SkinRole.card)),
       shadows: _e1Shadows(c),
+      role: SkinRole.card,
     );
   }
 
@@ -1996,7 +2164,12 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     return _rBox(
       _blockBg(c),
       r,
-      border: border ?? _fg(c).withValues(alpha: dk ? 0.065 : 0.045),
+      border:
+          border ??
+          (_sk.isDefault
+              ? _fg(c).withValues(alpha: dk ? 0.065 : 0.045)
+              : _skLine(SkinRole.block)),
+      role: SkinRole.block,
     );
   }
 
@@ -2118,6 +2291,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
               decoration: _rBox(
                 Color.lerp(_subBg(c), _cB, tc)!,
                 99,
+                keepRound: true,
                 gradient: tc > 0.5 ? _gPri : null,
                 border: tc > 0.7
                     ? null
@@ -2142,7 +2316,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                         child: Transform.scale(
                           scale: t.clamp(0.0, 1.18),
                           child: DecoratedBox(
-                            decoration: _rBox(_cWht, 99),
+                            decoration: _rBox(_cWht, 99, keepRound: true),
                             child: const SizedBox.square(dimension: 9.5),
                           ),
                         ),
@@ -2201,7 +2375,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                     ? Center(
                         child: Transform.scale(
                           scale: t.clamp(0.0, 1.16),
-                          child: const GlyphIcon(
+                          child: GlyphIcon(
                             AppGlyphs.check,
                             size: 14.5,
                             color: _cWht,
@@ -2245,7 +2419,10 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
         ? null
         : (active
               ? ac.withValues(alpha: 0.42)
-              : _fg(c).withValues(alpha: dk ? 0.08 : 0.06));
+              : (_sk.isDefault
+                    ? _fg(c).withValues(alpha: dk ? 0.08 : 0.06)
+                    : _skLine(SkinRole.button)));
+    final plainGrad = !solid && !active ? _skBtnGrad() : null;
     final isSpin =
         glyph != null &&
         onTap == null &&
@@ -2280,16 +2457,10 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
         bg,
         radius,
         border: bdr,
-        gradient: grad,
-        shadows: (solid && onTap != null)
-            ? <BoxShadow>[
-                BoxShadow(
-                  color: ac.withValues(alpha: 0.28),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ]
-            : null,
+        gradient: grad ?? plainGrad,
+        role: solid ? SkinRole.solid : SkinRole.button,
+        pressed: active && !solid,
+        shadows: (solid && onTap != null) ? _skSolidShadow(ac) : null,
       ),
       child: SizedBox(
         width: width,
@@ -2353,7 +2524,12 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             12,
             border: active
                 ? ac.withValues(alpha: 0.36)
-                : _fg(c).withValues(alpha: dk ? 0.08 : 0.06),
+                : (_sk.isDefault
+                      ? _fg(c).withValues(alpha: dk ? 0.08 : 0.06)
+                      : _skLine(SkinRole.button)),
+            gradient: active ? null : _skBtnGrad(),
+            role: SkinRole.button,
+            pressed: active,
           ),
           child: SizedBox.square(
             dimension: size,
@@ -2400,11 +2576,17 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
         ? null
         : ((active || isWorking)
               ? ac.withValues(alpha: 0.40)
-              : _fg(c).withValues(alpha: dk ? 0.075 : 0.055));
-    final shape = RoundedSuperellipseBorder(
-      borderRadius: customRadius ?? BorderRadius.circular(20),
-      side: bdr != null ? BorderSide(color: bdr, width: 1) : BorderSide.none,
+              : (_sk.isDefault
+                    ? _fg(c).withValues(alpha: dk ? 0.075 : 0.055)
+                    : _skLine(SkinRole.button)));
+    final shape = _skShape(
+      20,
+      br: customRadius,
+      border: bdr,
+      role: solid ? SkinRole.solid : SkinRole.button,
+      pressed: (active || isWorking) && !solid,
     );
+    final plainGrad = !solid && !active && !isWorking ? _skBtnGrad() : null;
     final iconColor = (!solid && !active && !isWorking && ac != _cB) ? ac : fg;
     final Widget glyphWidget = isWorking
         ? _SpinningGlyph(
@@ -2431,18 +2613,10 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
               },
         child: DecoratedBox(
           decoration: ShapeDecoration(
-            color: grad == null ? bg : null,
-            gradient: grad,
+            color: (grad ?? plainGrad) == null ? bg : null,
+            gradient: grad ?? plainGrad,
             shape: shape,
-            shadows: (solid && onTap != null)
-                ? <BoxShadow>[
-                    BoxShadow(
-                      color: ac.withValues(alpha: 0.28),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
-                : null,
+            shadows: (solid && onTap != null) ? _skSolidShadow(ac) : null,
           ),
           child: SizedBox(
             height: height,
@@ -2504,18 +2678,23 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
           decoration: _rBox(
             selected ? _cB : _blockBg(c),
             18,
-            gradient: selected ? _gPri : null,
+            gradient: selected ? _gPri : _skBtnGrad(),
             border: selected
                 ? null
-                : _fg(c).withValues(alpha: dk ? 0.08 : 0.06),
+                : (_sk.isDefault
+                      ? _fg(c).withValues(alpha: dk ? 0.08 : 0.06)
+                      : _skLine(SkinRole.button)),
+            role: selected ? SkinRole.solid : SkinRole.button,
             shadows: selected
-                ? <BoxShadow>[
-                    BoxShadow(
-                      color: _cB.withValues(alpha: 0.24),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ]
+                ? (_sk.isDefault
+                      ? <BoxShadow>[
+                          BoxShadow(
+                            color: _cB.withValues(alpha: 0.24),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : _skSolidShadow(_cB))
                 : null,
           ),
           child: SizedBox(
@@ -2531,11 +2710,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                     children: <Widget>[
                       _isoTag(c, code, selected: selected),
                       if (selected)
-                        const GlyphIcon(
-                          AppGlyphs.check,
-                          size: 13.5,
-                          color: _cWht,
-                        )
+                        GlyphIcon(AppGlyphs.check, size: 13.5, color: _cWht)
                       else if (metaText.isNotEmpty)
                         Text(
                           metaText,
@@ -2592,9 +2767,12 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     final baseSty = AppTextStyle.subheadline.of(c);
     return DecoratedBox(
       decoration: _rBox(
-        _blockBg(c),
+        _sk.isDefault ? _blockBg(c) : _subBg(c),
         14,
-        border: _fg(c).withValues(alpha: _isDk(c) ? 0.10 : 0.07),
+        border: _sk.isDefault
+            ? _fg(c).withValues(alpha: _isDk(c) ? 0.10 : 0.07)
+            : _skLine(SkinRole.input),
+        role: SkinRole.input,
       ),
       child: SizedBox(
         height: 42,
@@ -3032,7 +3210,9 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                       behavior: _hOp,
                       onTap: _tapBrandIcon,
                       child: ClipRSuperellipse(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(
+                          _sk.isDefault ? 12 : _sk.r(12),
+                        ),
                         child: Image.asset(
                           'assets/images/icon.png',
                           width: 36,
@@ -3134,8 +3314,12 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                 return w(
                   DecoratedBox(
                     decoration: _rBox(
-                      dk ? const Color(0xF2181F2E) : const Color(0xF7FFFFFF),
+                      _skToastBg(
+                        c,
+                        dk ? const Color(0xF2181F2E) : const Color(0xF7FFFFFF),
+                      ),
                       20,
+                      role: SkinRole.card,
                       border: accent.withValues(alpha: dk ? 0.42 : 0.34),
                       borderWidth: 1.1,
                       shadows: _e2Shadows(c),
@@ -3258,224 +3442,296 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
           ),
           child: Builder(
             builder: (sCtx) {
+              final skin = _sk;
               final sysBot = MediaQuery.paddingOf(sCtx).bottom;
-              final dockTotal = 64.0 + 10.0 + sysBot;
+              final wideDock = MediaQuery.sizeOf(sCtx).width - 24 >= 760;
+              final bar = _skHasTaskbar(skin);
+              final barTotal = _skTaskbarH(skin, wideDock) + sysBot;
+              final dockTotal = bar ? barTotal : 64.0 + 10.0 + sysBot;
               final tipBottom = kbOpen ? 16.0 : dockTotal + 12.0;
-              return SafeArea(
-                bottom: false,
-                child: Stack(
-                  children: <Widget>[
-                    KeyedSubtree(
-                      key: const ValueKey<String>('wb_main'),
-                      child: LayoutBuilder(
-                        builder: (ctx, box) {
-                          final isDesktop = box.maxWidth >= 820;
-                          final isCompact = box.maxWidth < 720;
-                          Widget pageBody;
-                          if (_bTab == 1) {
-                            pageBody = _buildSubsPage(
-                              ctx,
-                              st,
-                              richSubs,
-                              run,
-                              isDesktop,
-                            );
-                          } else if (_bTab == 2) {
-                            pageBody = _buildCountryPage(
-                              ctx,
-                              st,
-                              richSubs,
-                              isDesktop,
-                            );
-                          } else if (_bTab == 3) {
-                            pageBody = _buildAiVendorsPage(ctx, st, isDesktop);
-                          } else if (_bTab == 4) {
-                            pageBody = _buildBrowsersPage(
-                              ctx,
-                              st,
-                              isDesktop,
-                              isCompact,
-                            );
-                          } else if (_bTab == 5) {
-                            pageBody = _buildActiveAppsPage(ctx, st, isCompact);
-                          } else if (_bTab == 6) {
-                            pageBody = _buildBlacklistPage(ctx, st, isDesktop);
-                          } else if (_bTab == 7) {
-                            pageBody = _buildSettingsPage(
-                              ctx,
-                              st,
-                              run,
-                              isDesktop,
-                            );
-                          } else {
-                            pageBody = _buildOverviewPage(
-                              ctx,
-                              st,
-                              richSubs,
-                              run,
-                              sysPx,
-                              tunOn,
-                              isDesktop,
-                            );
-                          }
-                          final dirSign = _bTab >= _prevTab ? 1.0 : -1.0;
-                          return Column(
-                            children: <Widget>[
-                              Center(
-                                child: _hdr(
-                                  ctx,
-                                  st,
-                                  run,
-                                  tunOn,
-                                  isDesktop,
-                                  titles[_bTab],
-                                ),
-                              ),
-                              Expanded(
-                                child: RepaintBoundary(
-                                  child: Align(
-                                    alignment: Alignment.topCenter,
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 980,
+              final mainBottom = bar && !kbOpen ? barTotal : 0.0;
+              final scrollBottom = bar ? 28.0 : tipBottom + 28;
+              final dockShown =
+                  !kbOpen &&
+                  !_pkOpen &&
+                  !_subOpen &&
+                  !_blAddOpen &&
+                  !_impOpen &&
+                  !_wizOpen &&
+                  !_qrOpen &&
+                  _delSubId == 0 &&
+                  _hkRecAct == null;
+              final pageCol = _skBg(sCtx, SurfaceLevel.page);
+              return Stack(
+                children: <Widget>[
+                  if (!skin.isDefault)
+                    Positioned.fill(
+                      child: ListenableBuilder(
+                        listenable: BlueSkinController.instance,
+                        builder: (bCtx, _) => SkinBackdrop(
+                          skin: skin,
+                          dark: _skDk,
+                          page: pageCol,
+                          animate: BlueSkinController.instance.ambient,
+                        ),
+                      ),
+                    ),
+                  SafeArea(
+                    bottom: false,
+                    child: Stack(
+                      children: <Widget>[
+                        KeyedSubtree(
+                          key: const ValueKey<String>('wb_main'),
+                          child: Padding(
+                            padding: EdgeInsets.only(bottom: mainBottom),
+                            child: LayoutBuilder(
+                              builder: (ctx, box) {
+                                final isDesktop = box.maxWidth >= 820;
+                                final isCompact = box.maxWidth < 720;
+                                Widget pageBody;
+                                if (_bTab == 1) {
+                                  pageBody = _buildSubsPage(
+                                    ctx,
+                                    st,
+                                    richSubs,
+                                    run,
+                                    isDesktop,
+                                  );
+                                } else if (_bTab == 2) {
+                                  pageBody = _buildCountryPage(
+                                    ctx,
+                                    st,
+                                    richSubs,
+                                    isDesktop,
+                                  );
+                                } else if (_bTab == 3) {
+                                  pageBody = _buildAiVendorsPage(
+                                    ctx,
+                                    st,
+                                    isDesktop,
+                                  );
+                                } else if (_bTab == 4) {
+                                  pageBody = _buildBrowsersPage(
+                                    ctx,
+                                    st,
+                                    isDesktop,
+                                    isCompact,
+                                  );
+                                } else if (_bTab == 5) {
+                                  pageBody = _buildActiveAppsPage(
+                                    ctx,
+                                    st,
+                                    isCompact,
+                                  );
+                                } else if (_bTab == 6) {
+                                  pageBody = _buildBlacklistPage(
+                                    ctx,
+                                    st,
+                                    isDesktop,
+                                  );
+                                } else if (_bTab == 7) {
+                                  pageBody = _buildSettingsPage(
+                                    ctx,
+                                    st,
+                                    run,
+                                    isDesktop,
+                                  );
+                                } else {
+                                  pageBody = _buildOverviewPage(
+                                    ctx,
+                                    st,
+                                    richSubs,
+                                    run,
+                                    sysPx,
+                                    tunOn,
+                                    isDesktop,
+                                  );
+                                }
+                                final dirSign = _bTab >= _prevTab ? 1.0 : -1.0;
+                                final column = Column(
+                                  children: <Widget>[
+                                    Center(
+                                      child: _hdr(
+                                        ctx,
+                                        st,
+                                        run,
+                                        tunOn,
+                                        isDesktop,
+                                        titles[_bTab],
                                       ),
-                                      child: TweenAnimationBuilder<double>(
-                                        key: ValueKey<int>(_bTab),
-                                        tween: Tween<double>(
-                                          begin: 0.0,
-                                          end: 1.0,
-                                        ),
-                                        duration: const Duration(
-                                          milliseconds: 220,
-                                        ),
-                                        curve: Curves.easeOutCubic,
-                                        builder: (ctx, t, child) {
-                                          if (t >= 0.999) return child!;
-                                          return Opacity(
-                                            opacity: t.clamp(0.0, 1.0),
-                                            child: Transform.translate(
-                                              offset: Offset(
-                                                (1.0 - t) * 14.0 * dirSign,
-                                                (1.0 - t) * 4.0,
-                                              ),
-                                              child: child,
+                                    ),
+                                    Expanded(
+                                      child: RepaintBoundary(
+                                        child: Align(
+                                          alignment: Alignment.topCenter,
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 980,
                                             ),
-                                          );
-                                        },
-                                        child: SingleChildScrollView(
-                                          keyboardDismissBehavior:
-                                              ScrollViewKeyboardDismissBehavior
-                                                  .onDrag,
-                                          padding: EdgeInsets.fromLTRB(
-                                            isDesktop ? 18 : 14,
-                                            6,
-                                            isDesktop ? 18 : 14,
-                                            tipBottom + 28,
+                                            child: TweenAnimationBuilder<double>(
+                                              key: ValueKey<int>(_bTab),
+                                              tween: Tween<double>(
+                                                begin: 0.0,
+                                                end: 1.0,
+                                              ),
+                                              duration: skin.ms(220),
+                                              curve: skin.isDefault
+                                                  ? Curves.easeOutCubic
+                                                  : skin.curve,
+                                              builder: (ctx, t, child) {
+                                                if (t >= 0.999) return child!;
+                                                return _skPageFx(
+                                                  t,
+                                                  dirSign,
+                                                  child!,
+                                                );
+                                              },
+                                              child: SingleChildScrollView(
+                                                keyboardDismissBehavior:
+                                                    ScrollViewKeyboardDismissBehavior
+                                                        .onDrag,
+                                                padding: EdgeInsets.fromLTRB(
+                                                  isDesktop ? 18 : 14,
+                                                  6,
+                                                  isDesktop ? 18 : 14,
+                                                  scrollBottom,
+                                                ),
+                                                child: pageBody,
+                                              ),
+                                            ),
                                           ),
-                                          child: pageBody,
                                         ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                    if (!kbOpen &&
-                        !_pkOpen &&
-                        !_subOpen &&
-                        !_blAddOpen &&
-                        !_impOpen &&
-                        !_wizOpen &&
-                        !_qrOpen &&
-                        _delSubId == 0 &&
-                        _hkRecAct == null)
-                      Positioned(
-                        key: const ValueKey<String>('wb_dock'),
-                        left: 12,
-                        right: 12,
-                        bottom: 10,
-                        child: SafeArea(
-                          top: false,
-                          child: LayoutBuilder(
-                            builder: (dCtx, dBox) => _AdaptiveGlassDock(
+                                  ],
+                                );
+                                if (!skin.framed) return column;
+                                return _SkinWindow(
+                                  skin: skin,
+                                  title: titles[_bTab],
+                                  wide: isDesktop,
+                                  child: column,
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                        if (dockShown && bar)
+                          Positioned(
+                            key: const ValueKey<String>('wb_dock'),
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: _SkTaskbar(
+                              skin: skin,
                               selectedIndex: _bTab,
                               onSelected: _selectTab,
-                              isDesktop: dBox.maxWidth >= 760,
+                              wide: wideDock,
+                              sysBot: sysBot,
+                            ),
+                          )
+                        else if (dockShown)
+                          Positioned(
+                            key: const ValueKey<String>('wb_dock'),
+                            left: 12,
+                            right: 12,
+                            bottom: 10,
+                            child: SafeArea(
+                              top: false,
+                              child: LayoutBuilder(
+                                builder: (dCtx, dBox) =>
+                                    skin.isDefault ||
+                                        skin.id == BlueSkinId.glass
+                                    ? _AdaptiveGlassDock(
+                                        selectedIndex: _bTab,
+                                        onSelected: _selectTab,
+                                        isDesktop: dBox.maxWidth >= 760,
+                                      )
+                                    : _SkFloatDock(
+                                        skin: skin,
+                                        selectedIndex: _bTab,
+                                        onSelected: _selectTab,
+                                        isDesktop: dBox.maxWidth >= 760,
+                                      ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                    if (_pkOpen)
-                      Positioned.fill(
-                        key: const ValueKey<String>('wb_picker'),
-                        child: _buildBatchPickerModal(sCtx, st),
-                      ),
-                    if (_subOpen)
-                      Positioned.fill(
-                        key: const ValueKey<String>('wb_sub_modal'),
-                        child: _buildSubEditModal(sCtx, st, richSubs, run),
-                      ),
-                    if (_blAddOpen)
-                      Positioned.fill(
-                        key: const ValueKey<String>('wb_bl_modal'),
-                        child: _buildBlAddModal(sCtx),
-                      ),
-                    if (_impOpen)
-                      Positioned.fill(
-                        key: const ValueKey<String>('wb_imp_modal'),
-                        child: _buildSubImportModal(sCtx),
-                      ),
-                    if (_delSubId > 0)
-                      Positioned.fill(
-                        key: const ValueKey<String>('wb_delsub_modal'),
-                        child: _buildSubDelConfirmModal(sCtx),
-                      ),
-                    if (_hkRecAct != null)
-                      Positioned.fill(
-                        key: const ValueKey<String>('wb_hk_modal'),
-                        child: _buildHkRecorderModal(sCtx),
-                      ),
-                    if (_wizOpen)
-                      Positioned.fill(
-                        key: const ValueKey<String>('wb_wiz_modal'),
-                        child: _buildFirstSubWizardModal(sCtx),
-                      ),
-                    if (_qrOpen)
-                      Positioned.fill(
-                        key: const ValueKey<String>('wb_qr_modal'),
-                        child: _buildQrBackupModal(sCtx),
-                      ),
-                    if (_rcptVis)
-                      Positioned(
-                        left: 14,
-                        right: 14,
-                        bottom: tipBottom,
-                        child: SafeArea(
-                          top: false,
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 460),
-                              child: _rcptBanner(sCtx, richSubs),
+                        if (!skin.isDefault)
+                          Positioned.fill(child: SkinScanlines(skin: skin)),
+                        if (_pkOpen)
+                          Positioned.fill(
+                            key: const ValueKey<String>('wb_picker'),
+                            child: _buildBatchPickerModal(sCtx, st),
+                          ),
+                        if (_subOpen)
+                          Positioned.fill(
+                            key: const ValueKey<String>('wb_sub_modal'),
+                            child: _buildSubEditModal(sCtx, st, richSubs, run),
+                          ),
+                        if (_blAddOpen)
+                          Positioned.fill(
+                            key: const ValueKey<String>('wb_bl_modal'),
+                            child: _buildBlAddModal(sCtx),
+                          ),
+                        if (_impOpen)
+                          Positioned.fill(
+                            key: const ValueKey<String>('wb_imp_modal'),
+                            child: _buildSubImportModal(sCtx),
+                          ),
+                        if (_delSubId > 0)
+                          Positioned.fill(
+                            key: const ValueKey<String>('wb_delsub_modal'),
+                            child: _buildSubDelConfirmModal(sCtx),
+                          ),
+                        if (_hkRecAct != null)
+                          Positioned.fill(
+                            key: const ValueKey<String>('wb_hk_modal'),
+                            child: _buildHkRecorderModal(sCtx),
+                          ),
+                        if (_wizOpen)
+                          Positioned.fill(
+                            key: const ValueKey<String>('wb_wiz_modal'),
+                            child: _buildFirstSubWizardModal(sCtx),
+                          ),
+                        if (_qrOpen)
+                          Positioned.fill(
+                            key: const ValueKey<String>('wb_qr_modal'),
+                            child: _buildQrBackupModal(sCtx),
+                          ),
+                        if (_rcptVis)
+                          Positioned(
+                            left: 14,
+                            right: 14,
+                            bottom: tipBottom,
+                            child: SafeArea(
+                              top: false,
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 460,
+                                  ),
+                                  child: _rcptBanner(sCtx, richSubs),
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (_toastMsg.isNotEmpty)
+                          Positioned(
+                            left: 14,
+                            right: 14,
+                            bottom: tipBottom,
+                            child: SafeArea(
+                              top: false,
+                              child: _bottomToastOverlay(sCtx),
                             ),
                           ),
-                        ),
-                      )
-                    else if (_toastMsg.isNotEmpty)
-                      Positioned(
-                        left: 14,
-                        right: 14,
-                        bottom: tipBottom,
-                        child: SafeArea(
-                          top: false,
-                          child: _bottomToastOverlay(sCtx),
-                        ),
-                      ),
-                  ],
-                ),
+                      ],
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: SkinVeil(color: pageCol, token: skin.id),
+                  ),
+                ],
               );
             },
           ),
