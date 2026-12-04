@@ -349,20 +349,19 @@ extension GuardianCoreExt on GuardianNotifier {
   ) async {
     final dom = host.trim().toLowerCase();
     final key = dom.isNotEmpty ? 'd:$dom' : (_pub4(ip) ? 'i:$ip' : '');
+    final target = childOwner.ownerKind == 'vendor'
+        ? _B.vendors.where((v) => v.id == childOwner.ownerId).firstOrNull
+        : _B.vendors.where((v) => v.enabled).firstOrNull;
+    if (target == null || !target.enabled) return;
     if (key.isEmpty || !_brgHs.add(key)) return;
     if (_brgHs.length > 256) {
       _brgHs.remove(_brgHs.first);
     }
-    final targetVendorId = childOwner.ownerKind == 'vendor'
-        ? childOwner.ownerId
-        : (_B.vendors.where((v) => v.enabled).firstOrNull?.id ??
-              _B.vendors.first.id);
     _B.vendors = <VendorSpec>[
       for (final v in _B.vendors)
-        if (v.id == targetVendorId)
+        if (v.id == target.id)
           _copyV(
             v,
-            en: true,
             subs: dom.isNotEmpty
                 ? <SublaneSpec>[
                     (
@@ -402,32 +401,24 @@ extension GuardianCoreExt on GuardianNotifier {
       return;
     }
     if (_B.findAppRule(proc, path)?.exit == 'DIRECT') return;
+    final target =
+        _B.matchV(proc, path, host) ??
+        _B.vendors.where((v) => v.enabled).firstOrNull;
+    if (target == null || !target.enabled) return;
     _hlSn.add(ip);
-    final matched = _B.matchV(proc, path, host);
-    final targetId =
-        matched?.id ??
-        (_B.vendors.where((v) => v.enabled).firstOrNull?.id ??
-            _B.vendors.first.id);
-    var vName = '';
-    var vExit = 'US';
     _B.vendors = <VendorSpec>[
       for (final v in _B.vendors)
-        if (v.id == targetId)
-          () {
-            vName = v.name;
-            vExit = v.defEx;
-            return _copyV(
-              v,
-              en: true,
-              healed: <String>[ip, ...v.hIps.where((x) => x != ip).take(47)],
-            );
-          }()
+        if (v.id == target.id)
+          _copyV(
+            v,
+            healed: <String>[ip, ...v.hIps.where((x) => x != ip).take(47)],
+          )
         else
           v,
     ];
     _log(
       LogCat.heal,
-      '阻断自愈补录 $ip → $vName (${_B.regLblOf(vExit)})',
+      '阻断自愈补录 $ip → ${target.name} (${_B.regLblOf(target.defEx)})',
       '$reason${host.isNotEmpty ? " · $host" : ""}',
       true,
     );
@@ -690,13 +681,79 @@ extension GuardianCoreExt on GuardianNotifier {
     return closed;
   }
 
+  bool _tpLive(int gen) => !_disposed && gen == _tpGen;
+
+  bool _cooling(String n) {
+    final until = _foCd[n];
+    return until != null && until > DateTime.now().millisecondsSinceEpoch;
+  }
+
+  void _foCool(String n) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _foCd.removeWhere((_, until) => until <= now);
+    _foCd[n] = now + const Duration(minutes: 3).inMilliseconds;
+  }
+
+  void _foMark(String rc, String from, String to) {
+    final orig = _foOv[rc]?.from ?? from;
+    if (orig == to) {
+      _foOv.remove(rc);
+    } else {
+      _foOv[rc] = (from: orig, to: to);
+    }
+  }
+
+  String? _foPin(String rc, List<String> realNodes) {
+    final ov = _foOv[rc];
+    if (ov == null) return null;
+    if (!realNodes.contains(ov.to)) {
+      _foOv.remove(rc);
+      return null;
+    }
+    return ov.to;
+  }
+
+  Future<bool> _foRecover(
+    List<String> allRNs,
+    String rc,
+    int gen, {
+    required bool isGlobalHub,
+  }) async {
+    final ov = _foOv[rc];
+    if (ov == null) return false;
+    if (!allRNs.contains(ov.from)) {
+      _foOv.remove(rc);
+      return false;
+    }
+    if (_cooling(ov.from)) return false;
+    final lim = _B.limitMs;
+    final d = _dc[ov.from] = await _B.testDelayMs(ref, ov.from, timeoutMs: lim);
+    if (d <= 0 || d >= lim) {
+      _foCool(ov.from);
+      return false;
+    }
+    if (!_tpLive(gen) || _foOv[rc] != ov) return false;
+    _foOv.remove(rc);
+    _foCd.remove(ov.from);
+    final m = await _rm(ov.from);
+    _sm[rc] = m;
+    if (isGlobalHub) {
+      _node = ov.from;
+      _meta = m;
+      _ms = d;
+    }
+    await _apReg(rc: rc, newNode: ov.from, isGlobalHub: isGlobalHub);
+    return true;
+  }
+
   Future<(String, int, EndpointMeta, MatchTier, String)?> _bestOf(
     List<String> pool,
     EndpointMeta? refM,
     String tr,
     bool lockReg,
   ) async {
-    final batch = pool.take(16).toList();
+    final fresh = pool.where((n) => !_cooling(n)).toList();
+    final batch = (fresh.isNotEmpty ? fresh : pool).take(16).toList();
     if (batch.isEmpty) return null;
     final metas = await _resB(batch);
     batch.sort(
@@ -721,7 +778,11 @@ extension GuardianCoreExt on GuardianNotifier {
     }
     final ok = <(String, int, EndpointMeta, MatchTier, String)>[];
     for (final (n, ms) in prb) {
-      if (ms <= 0 || ms >= lim) continue;
+      if (ms <= 0 || ms >= lim) {
+        _foCool(n);
+        continue;
+      }
+      _foCd.remove(n);
       final m = metas[n]!;
       if (lockReg && m.rc != tr) continue;
       final (t, det) = _tier(refM, m, tr);
@@ -741,6 +802,8 @@ extension GuardianCoreExt on GuardianNotifier {
     final bk = _regs.where((b) => b.code == rc).firstOrNull;
     if (bk == null || bk.nodes.isEmpty) return;
     _B.regCode = rc;
+    _foOv.remove(rc);
+    _tpGen++;
     _busy = true;
     _emit();
     try {
@@ -802,6 +865,8 @@ extension GuardianCoreExt on GuardianNotifier {
           ? _B.regCode
           : m.rc;
       _sm[targetRc] = m;
+      _foOv.remove(targetRc);
+      _tpGen++;
       final rst = await _apReg(rc: targetRc, newNode: node, isGlobalHub: true);
       final d = _B.isRunning(ref)
           ? await _B.testDelayMs(ref, node, timeoutMs: _B.limitMs)
@@ -1670,16 +1735,21 @@ extension GuardianCoreExt on GuardianNotifier {
     String rc, {
     required bool isGlobalHub,
     required bool manual,
+    required int gen,
   }) async {
     final bk = _regs.where((b) => b.code == rc).firstOrNull;
     if (bk == null || bk.nodes.isEmpty) return;
+    if (await _foRecover(allRNs, rc, gen, isGlobalHub: isGlobalHub)) return;
     final pNs = _B.prefNodesOf(rc, bk.nodes);
     final now0 = DateTime.now();
     final availPref0 = pNs
         .where((n) => _cl[n] == null || !_cl[n]!.isAfter(now0))
         .toList();
     final regG = gMap[_B.regGroup(rc)];
-    var curNode = (regG != null && bk.nodes.contains(regG.now))
+    final pinTo = _foOv[rc]?.to;
+    final curNode = (pinTo != null && allRNs.contains(pinTo))
+        ? pinTo
+        : (regG != null && bk.nodes.contains(regG.now))
         ? regG.now
         : (_B.stkNs[rc] != null && bk.nodes.contains(_B.stkNs[rc])
               ? _B.stkNs[rc]!
@@ -1688,7 +1758,9 @@ extension GuardianCoreExt on GuardianNotifier {
     if (availPref0.isNotEmpty && !pNs.contains(curNode)) {
       final recHit = await _bestOf(availPref0, _sm[rc], rc, true);
       if (recHit != null) {
+        if (!_tpLive(gen)) return;
         final (bestP, bMsP, bmP, _, _) = recHit;
+        _foOv.remove(rc);
         _sm[rc] = bmP;
         _dc[bestP] = bMsP;
         if (isGlobalHub) {
@@ -1710,6 +1782,7 @@ extension GuardianCoreExt on GuardianNotifier {
       d = await _B.testDelayMs(ref, curNode, timeoutMs: lim);
     }
     _dc[curNode] = d;
+    if (!_tpLive(gen)) return;
     if (isGlobalHub) {
       _ms = d;
       _meta = curMeta;
@@ -1718,10 +1791,12 @@ extension GuardianCoreExt on GuardianNotifier {
     if (d > 0 && d < lim) {
       _B.stkNs[rc] = curNode;
       _sm[rc] = curMeta;
+      _foCd.remove(curNode);
       return;
     }
     final now = DateTime.now();
     _cl[curNode] = now.add(const Duration(seconds: 30));
+    _foCool(curNode);
     final restPref = pNs
         .where((n) => n != curNode && (_cl[n] == null || !_cl[n]!.isAfter(now)))
         .toList();
@@ -1753,7 +1828,7 @@ extension GuardianCoreExt on GuardianNotifier {
             ];
       hit = await _bestOf(pool, curMeta, rc, lock);
     }
-    if (hit == null) return;
+    if (hit == null || !_tpLive(gen)) return;
     final (best, bMs, bm, tier, det) = hit;
     _sm[bm.rc] = bm;
     if (isGlobalHub) {
@@ -1761,6 +1836,7 @@ extension GuardianCoreExt on GuardianNotifier {
       _meta = bm;
       _ms = bMs;
     }
+    _foMark(rc, curNode, best);
     final rst = await _apReg(rc: rc, newNode: best, isGlobalHub: isGlobalHub);
     final swAt = DateTime.now();
     _ls = swAt;
@@ -1784,12 +1860,21 @@ extension GuardianCoreExt on GuardianNotifier {
     Map<String, BridgeGroup> gMap,
     String rc,
     bool manual,
+    int gen,
   ) async {
     final hiNodes = _B.orderNodesBySubPref(
       rc,
       allRNs.where((n) => _pm(n).rc == rc),
     );
     if (hiNodes.isEmpty) return false;
+    if (await _foRecover(
+      allRNs,
+      rc,
+      gen,
+      isGlobalHub: !_B.fbDir && rc == _B.regCode,
+    )) {
+      return true;
+    }
     final pNs = _B.prefNodesOf(rc, hiNodes);
     final now0 = DateTime.now();
     final availPref0 = pNs
@@ -1797,7 +1882,10 @@ extension GuardianCoreExt on GuardianNotifier {
         .toList();
     final lim = _B.limitMs;
     final regG = gMap[_B.regGroup(rc)];
-    final curNode = (regG != null && hiNodes.contains(regG.now))
+    final pinTo = _foOv[rc]?.to;
+    final curNode = (pinTo != null && hiNodes.contains(pinTo))
+        ? pinTo
+        : (regG != null && hiNodes.contains(regG.now))
         ? regG.now
         : (_B.stkNs[rc] != null && hiNodes.contains(_B.stkNs[rc])
               ? _B.stkNs[rc]!
@@ -1805,7 +1893,9 @@ extension GuardianCoreExt on GuardianNotifier {
     if (availPref0.isNotEmpty && !pNs.contains(curNode)) {
       final recHit = await _bestOf(availPref0, _sm[rc], rc, true);
       if (recHit != null) {
+        if (!_tpLive(gen)) return false;
         final (bestP, bMsP, bmP, _, _) = recHit;
+        _foOv.remove(rc);
         _sm[rc] = bmP;
         _dc[bestP] = bMsP;
         await _apReg(
@@ -1826,9 +1916,11 @@ extension GuardianCoreExt on GuardianNotifier {
       d = await _B.testDelayMs(ref, curNode, timeoutMs: lim);
     }
     _dc[curNode] = d;
+    if (!_tpLive(gen)) return false;
     if (d > 0 && d < lim) {
       _B.stkNs[rc] = curNode;
       _sm[rc] = curMeta;
+      _foCd.remove(curNode);
       if (regG != null && regG.now != curNode) {
         await _B.switchGroupProxy(
           ref,
@@ -1840,6 +1932,7 @@ extension GuardianCoreExt on GuardianNotifier {
     }
     final now = DateTime.now();
     _cl[curNode] = now.add(const Duration(seconds: 25));
+    _foCool(curNode);
     final restPref = pNs
         .where((n) => n != curNode && (_cl[n] == null || !_cl[n]!.isAfter(now)))
         .toList();
@@ -1851,10 +1944,11 @@ extension GuardianCoreExt on GuardianNotifier {
       if (restHi.isEmpty) return false;
       hit = await _bestOf(restHi, curMeta, rc, true);
     }
-    if (hit == null) return false;
+    if (hit == null || !_tpLive(gen)) return false;
     final (best, bMs, bm, _, _) = hit;
     _sm[rc] = bm;
     _dc[best] = bMs;
+    _foMark(rc, curNode, best);
     await _apReg(
       rc: rc,
       newNode: best,
@@ -1868,8 +1962,9 @@ extension GuardianCoreExt on GuardianNotifier {
     List<String> allRNs,
     Map<String, BridgeGroup> gMap,
     bool manual,
+    int gen,
   ) async {
-    if (!v.enabled || !v.id.startsWith('custom_')) return;
+    if (!v.enabled || !v.id.startsWith('custom_') || !_tpLive(gen)) return;
     final hi = v.defEx;
     final lo = (_B.custBakEx[v.id] ?? '').trim();
     final cGrp = _B.custCatGroup(v.id);
@@ -1883,7 +1978,8 @@ extension GuardianCoreExt on GuardianNotifier {
       return;
     }
     final prevEx = _B.effVendorExitCode(v);
-    final hiOk = await _probeRegionStrict(allRNs, gMap, hi, manual);
+    final hiOk = await _probeRegionStrict(allRNs, gMap, hi, manual, gen);
+    if (!_tpLive(gen)) return;
     if (hiOk) {
       _B.custActiveEx[v.id] = hi;
       final wantG = _B.regGroup(hi);
@@ -1918,7 +2014,8 @@ extension GuardianCoreExt on GuardianNotifier {
       return;
     }
     if (lo.isEmpty || !_B.mRegs.contains(lo) || lo == hi) return;
-    final loOk = await _probeRegionStrict(allRNs, gMap, lo, manual);
+    final loOk = await _probeRegionStrict(allRNs, gMap, lo, manual, gen);
+    if (!_tpLive(gen)) return;
     if (!loOk && !allRNs.any((n) => _pm(n).rc == lo)) return;
     _B.custActiveEx[v.id] = lo;
     final loG = _B.regGroup(lo);
@@ -1950,83 +2047,134 @@ extension GuardianCoreExt on GuardianNotifier {
 
   Future<void> _tp(bool manual, [bool fromLog = false]) async {
     final _ = fromLog;
-    if (_b2 || (!manual && (!_B.isRunning(ref) || !_B.autoFo))) {
+    if (!manual && (!_B.isRunning(ref) || !_B.autoFo)) {
       return;
     }
-    if (!manual &&
+    if (_tpRun != null) {
+      if (!manual) return;
+      _tpGen++;
+      try {
+        await _tpRun;
+      } catch (_) {}
+      if (_disposed) return;
+    } else if (!manual &&
         _ls != null &&
         DateTime.now().difference(_ls!).inSeconds < 4) {
       return;
     }
-    _b2 = _busy = true;
+    final gen = ++_tpGen;
+    _busy = true;
     _emit();
+    late final Future<void> run;
+    _tpRun = run = _runTpBody(manual, gen);
     try {
-      await (() async {
-        await _rcGs();
-        final gs = _B.readGroups(ref);
-        final (allReal, gMap, _) = _exTp(gs);
-        if (allReal.isEmpty) return;
-        final chkRs = <String>{};
-        if (!_B.fbDir && _B.regCode.isNotEmpty) {
-          chkRs.add(_B.regCode);
-          await _pReg(
-            allReal,
-            gMap,
-            _B.regCode,
-            isGlobalHub: true,
-            manual: manual,
-          );
-        }
-        for (final cv in _B.vendors) {
-          if (cv.enabled && cv.id.startsWith('custom_')) {
-            final hasBak = (_B.custBakEx[cv.id] ?? '').isNotEmpty;
-            final hasApps =
-                cv.customApps.isNotEmpty ||
-                _B.companions.any(
-                  (c) => c.ownerKind == 'vendor' && c.ownerId == cv.id,
-                );
-            if (hasBak || hasApps || manual) {
-              await _evalCustCatPri(cv, allReal, gMap, manual);
-              chkRs.add(_B.effVendorExitCode(cv));
-            }
-          }
-        }
-        final actRs = <String>[];
-        for (final b in _B.browserEnvs) {
-          if (!b.enabled) continue;
-          if (_B.mRegs.contains(b.exit) && !actRs.contains(b.exit)) {
-            actRs.add(b.exit);
-          }
-        }
-        for (final v in _B.vendors) {
-          if (!v.enabled) continue;
-          if (_B.mRegs.contains(v.defEx) && !actRs.contains(v.defEx)) {
-            actRs.add(v.defEx);
-          }
-        }
-        for (var i = 0; i < actRs.length && i < 3; i++) {
-          final vrc = actRs[i];
-          if (chkRs.add(vrc)) {
-            final asPrimary = _B.fbDir && i == 0;
-            await _pReg(
-              allReal,
-              gMap,
-              vrc,
-              isGlobalHub: asPrimary,
-              manual: manual && asPrimary,
-            );
-            if (asPrimary) {
-              final stNode = _B.stkNs[vrc];
-              if (stNode != null && _dc[stNode] != null) _ms = _dc[stNode]!;
-            }
-          }
-        }
-        await _rcGs();
-      })().timeout(const Duration(seconds: 10), onTimeout: () {});
+      await run;
     } catch (_) {
     } finally {
-      _b2 = _busy = false;
-      _emit();
+      if (identical(_tpRun, run)) {
+        _tpRun = null;
+        _busy = false;
+        _emit();
+      }
     }
+  }
+
+  Future<void> _runTpBody(bool manual, int gen) async {
+    await _rcGs();
+    if (!_tpLive(gen)) return;
+    final gs = _B.readGroups(ref);
+    final (allReal, gMap, _) = _exTp(gs);
+    if (allReal.isEmpty) return;
+    final chkRs = <String>{};
+    if (!_B.fbDir && _B.regCode.isNotEmpty) {
+      chkRs.add(_B.regCode);
+      await _pReg(
+        allReal,
+        gMap,
+        _B.regCode,
+        isGlobalHub: true,
+        manual: manual,
+        gen: gen,
+      );
+      if (!_tpLive(gen)) return;
+    }
+    for (final cv in _B.vendors) {
+      if (cv.enabled && cv.id.startsWith('custom_')) {
+        final hasBak = (_B.custBakEx[cv.id] ?? '').isNotEmpty;
+        final hasApps =
+            cv.customApps.isNotEmpty ||
+            _B.companions.any(
+              (c) => c.ownerKind == 'vendor' && c.ownerId == cv.id,
+            );
+        if (hasBak || hasApps || manual) {
+          await _evalCustCatPri(cv, allReal, gMap, manual, gen);
+          if (!_tpLive(gen)) return;
+          chkRs.add(_B.effVendorExitCode(cv));
+        }
+      }
+    }
+    final mSet = _B.mRegs.toSet();
+    final actRs = <String>[];
+    void addAct(String code) {
+      if (mSet.contains(code) && !actRs.contains(code)) {
+        actRs.add(code);
+      }
+    }
+
+    for (final b in _B.browserEnvs) {
+      if (b.enabled) addAct(b.exit);
+    }
+    for (final v in _B.vendors) {
+      if (!v.enabled) continue;
+      addAct(_B.effVendorExitCode(v));
+      for (final s in v.subs) {
+        addAct(s.exit);
+      }
+    }
+    for (final r in _B.appRules) {
+      addAct(r.exit);
+    }
+    final todo = <String>[
+      for (final vrc in actRs)
+        if (chkRs.add(vrc)) vrc,
+    ];
+    if (todo.isNotEmpty) {
+      var start = 0;
+      if (_B.fbDir) {
+        final primary = todo.first;
+        start = 1;
+        await _pReg(
+          allReal,
+          gMap,
+          primary,
+          isGlobalHub: true,
+          manual: manual,
+          gen: gen,
+        );
+        if (!_tpLive(gen)) return;
+        final stNode = _B.stkNs[primary];
+        if (stNode != null && _dc[stNode] != null) _ms = _dc[stNode]!;
+      }
+      for (var i = start; i < todo.length; i += 3) {
+        if (!_tpLive(gen)) return;
+        await Future.wait(
+          todo
+              .skip(i)
+              .take(3)
+              .map(
+                (vrc) => _pReg(
+                  allReal,
+                  gMap,
+                  vrc,
+                  isGlobalHub: false,
+                  manual: false,
+                  gen: gen,
+                ),
+              ),
+        );
+      }
+    }
+    if (!_tpLive(gen)) return;
+    await _rcGs();
   }
 }

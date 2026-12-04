@@ -202,7 +202,11 @@ class GuardianNotifier extends Notifier<GuardianState> {
   DateTime? _lhSyn;
   DateTime? _ltScn;
   bool _b1 = false;
-  bool _b2 = false;
+  Future<void>? _tpRun;
+  int _tpGen = 0;
+  final Map<String, ({String from, String to})> _foOv =
+      <String, ({String from, String to})>{};
+  final Map<String, int> _foCd = <String, int>{};
   bool _bTree = false;
   bool _br = false;
   bool _rcng = false;
@@ -973,7 +977,10 @@ class GuardianNotifier extends Notifier<GuardianState> {
           ? regStk
           : availPrefHub.first;
     }
-    if (targetHub.isNotEmpty) {
+    final hubPin = _foPin(_B.regCode, realNodes);
+    if (hubPin != null) {
+      targetHub = hubPin;
+    } else if (targetHub.isNotEmpty) {
       final tm = _pm(targetHub);
       if (by.containsKey(tm.rc)) {
         _B.stkNs[tm.rc] = targetHub;
@@ -1019,6 +1026,7 @@ class GuardianNotifier extends Notifier<GuardianState> {
           final regG = gMap[_B.regGroup(rc)];
           if (regG == null) continue;
           final rNodes = by[rc] ?? const <String>[];
+          final pin = _foPin(rc, realNodes);
           if (rNodes.isNotEmpty) {
             final prefR = _B.prefNodesOf(rc, rNodes);
             final availPrefR = prefR
@@ -1033,7 +1041,11 @@ class GuardianNotifier extends Notifier<GuardianState> {
                   ? saved
                   : availPrefR.first;
             }
-            _B.stkNs[rc] = want;
+            if (pin != null) {
+              want = pin;
+            } else {
+              _B.stkNs[rc] = want;
+            }
             final curRegAsg = _B.liveAssigned[regG.name] ?? regG.now;
             if (curRegAsg != want) {
               await _B.switchGroupProxy(
@@ -1042,12 +1054,15 @@ class GuardianNotifier extends Notifier<GuardianState> {
                 proxyName: want,
               );
             }
-          } else if ((_B.liveAssigned[regG.name] ?? regG.now) != _B.hubGroup) {
-            await _B.switchGroupProxy(
-              ref,
-              groupName: regG.name,
-              proxyName: _B.hubGroup,
-            );
+          } else {
+            final fbTarget = pin ?? _B.hubGroup;
+            if ((_B.liveAssigned[regG.name] ?? regG.now) != fbTarget) {
+              await _B.switchGroupProxy(
+                ref,
+                groupName: regG.name,
+                proxyName: fbTarget,
+              );
+            }
           }
         }
         for (final cv in _B.vendors) {
@@ -1564,6 +1579,8 @@ class GuardianNotifier extends Notifier<GuardianState> {
       _B.countrySubPref[code] = subId;
     }
     _B.stkNs.remove(code);
+    _foOv.remove(code);
+    _tpGen++;
     _cl.clear();
     _emit();
     await _B.syncProfileNodesFromDisk(ref, force: true);
@@ -1589,6 +1606,9 @@ class GuardianNotifier extends Notifier<GuardianState> {
 
   Future<void> reloadAfterRestore() async {
     _rsHl();
+    _foOv.clear();
+    _foCd.clear();
+    _tpGen++;
     _ec.clear();
     _er.clear();
     await _rcGs();

@@ -1981,7 +1981,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
       }
       return;
     }
-    if (_FB.cfgProxyNodes.isEmpty) {
+    if (!_FB.hasStartableNodes) {
       _busy = true;
       try {
         await _FB.refreshAllSubDiskStats(_gRef);
@@ -1991,7 +1991,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
       }
       if (!mounted) return;
     }
-    if (_FB.cfgProxyNodes.isEmpty) {
+    if (!_FB.hasStartableNodes) {
       _showBottomToast('请先导入或启用订阅', 'warn');
       _upd(() => _bTab = 1);
       return;
@@ -2007,7 +2007,12 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
           .timeout(const Duration(seconds: 8));
       if (mounted) {
         _upd(() => _rcptVis = false);
-        _showBottomToast('已启动代理 · ${_FB.cfgProxyNodes.length} 节点就绪', 'success');
+        _showBottomToast(
+          _FB.cfgProxyNodes.isNotEmpty
+              ? '已启动代理 · ${_FB.cfgProxyNodes.length} 节点就绪'
+              : '已启动代理 · 正在同步订阅组件节点',
+          'success',
+        );
         Future<void>.delayed(const Duration(milliseconds: 550), () {
           if (mounted && _FB.isRunning(_gRef)) {
             unawaited(ref.read(guardianProvider.notifier).chkNow());

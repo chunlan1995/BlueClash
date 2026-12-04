@@ -1258,6 +1258,7 @@ class FlClashBridge {
   >
   subDiskStats =
       <int, ({int nodes, int groups, int rules, int providers, int mtime})>{};
+  static final Map<int, String> _subProvSigs = <int, String>{};
   static bool _scanningStats = false;
   static Future<void> refreshAllSubDiskStats(
     Ref ref, {
@@ -1272,10 +1273,12 @@ class FlClashBridge {
             mt = pf.existsSync()
                 ? pf.lastModifiedSync().millisecondsSinceEpoch
                 : 0,
+            pSig = _providerFilesSig(h, p.id),
             prev = subDiskStats[p.id];
         if (!force &&
             prev != null &&
             prev.mtime == mt &&
+            _subProvSigs[p.id] == pSig &&
             mt > 0 &&
             subRegNodeCounts.containsKey(p.id)) {
           subNodeCounts[p.id] = prev.nodes;
@@ -1304,6 +1307,7 @@ class FlClashBridge {
           }
         }
         subRegNodeCounts[p.id] = regCnts;
+        _subProvSigs[p.id] = pSig;
         subDiskStats[p.id] = (
           nodes: validCnt,
           groups: gCnt,
@@ -2323,6 +2327,8 @@ class FlClashBridge {
       await requestApplyProfile(ref);
     } else {
       cfgProxyNodes = const <(String, String)>[];
+      providerNodesPending = false;
+      cfgRegs.clear();
     }
   }
 
@@ -3283,6 +3289,30 @@ class FlClashBridge {
   static final Set<String> cfgRegs = <String>{};
   static final Map<String, String> dynRegLbls = <String, String>{};
   static List<(String, String)> cfgProxyNodes = const <(String, String)>[];
+
+  static bool providerNodesPending = false;
+  static bool get hasStartableNodes =>
+      cfgProxyNodes.isNotEmpty || providerNodesPending;
+
+  static String _providerFilesSig(String homeDir, int pid) {
+    final dir = Directory('$homeDir/profiles/providers/$pid');
+    var cnt = 0, mtimes = 0, sizes = 0;
+    try {
+      if (!dir.existsSync()) return '0';
+      for (final e in dir.listSync(recursive: true, followLinks: false)) {
+        if (e is! File ||
+            e.path.replaceAll('\\', '/').toLowerCase().contains('/rules/')) {
+          continue;
+        }
+        final st = e.statSync();
+        cnt++;
+        mtimes += st.modified.millisecondsSinceEpoch;
+        sizes += st.size;
+      }
+    } catch (_) {}
+    return '$cnt/$mtimes/$sizes';
+  }
+
   static bool isValidRegCode(String c) =>
       c.isNotEmpty && c != 'DIRECT' && c != 'FOLLOW' && c != 'NONE';
   static List<String> get mRegs {
@@ -3656,7 +3686,7 @@ class FlClashBridge {
     try {
       final h = await appPath.homeDirPath;
       var subs = subsOverride ?? knownSubs;
-      if (subs.isEmpty) {
+      if (subsOverride == null && subs.isEmpty) {
         final pDir = Directory('$h/profiles');
         if (pDir.existsSync()) {
           final ids = <int>[];
@@ -3675,7 +3705,21 @@ class FlClashBridge {
           knownSubs = subs;
         }
       }
-      if (subs.isEmpty) return false;
+      if (subs.isEmpty) {
+        final hadAny =
+            cfgProxyNodes.isNotEmpty ||
+            providerNodesPending ||
+            cfgRegs.isNotEmpty;
+        cfgProxyNodes = const <(String, String)>[];
+        providerNodesPending = false;
+        mergedSubProxies = const <Map<String, dynamic>>[];
+        mergedSubProviders = const <String, Map<String, dynamic>>{};
+        nodeSubId.clear();
+        fpSubId.clear();
+        cfgRegs.clear();
+        _lastDiskSig = '';
+        return hadAny;
+      }
       final rawCurId = primaryId ?? subs.first.$1;
       var targetSubs = mergeAllSubs
           ? <(int, String)>[
@@ -3719,10 +3763,13 @@ class FlClashBridge {
         final mt = pf.existsSync()
             ? pf.lastModifiedSync().millisecondsSinceEpoch
             : 0;
-        sigParts.add('$pid:$lbl:$mt');
+        sigParts.add('$pid:$lbl:$mt:${_providerFilesSig(h, pid)}');
       }
       final sig = sigParts.join(';');
-      if (sig == _lastDiskSig && cfgProxyNodes.isNotEmpty) return false;
+      if (sig == _lastDiskSig &&
+          (cfgProxyNodes.isNotEmpty || providerNodesPending)) {
+        return false;
+      }
       _lastDiskSig = sig;
       primaryMergedSubId = curId;
       nodeSubId.clear();
@@ -3733,6 +3780,7 @@ class FlClashBridge {
       final fpToName = <String, String>{};
       final extraPxs = <Map<String, dynamic>>[];
       final extraProvs = <String, Map<String, dynamic>>{};
+      var pendingProv = false;
       for (final (pid, lbl) in ordered) {
         final isPrim = pid == curId;
         final pf = File('$h/profiles/$pid.yaml'),
@@ -3800,6 +3848,7 @@ class FlClashBridge {
           providers: provs.length,
           mtime: mt,
         );
+        if (validSubCnt == 0 && provs.isNotEmpty) pendingProv = true;
         if (!isPrim && provs.isNotEmpty) {
           provs.forEach((pk, pv) {
             final mPv = Map<String, dynamic>.from(pv);
@@ -3818,19 +3867,20 @@ class FlClashBridge {
       }
       mergedSubProxies = extraPxs;
       mergedSubProviders = extraProvs;
+      providerNodesPending = pendingProv;
+      cfgProxyNodes = allNodes;
       if (allNodes.isNotEmpty) {
-        cfgProxyNodes = allNodes;
         await scanGeoDatBatch(<String>[
           for (final p in allNodes)
             if (InternetAddress.tryParse(p.$2) != null) p.$2,
         ]);
-        cfgRegs
-          ..clear()
-          ..addAll(<String>[
-            for (final p in allNodes)
-              resolveReg(p.$1, p.$2, resolvedNodeIpCache[p.$1] ?? '').$1,
-          ]);
       }
+      cfgRegs
+        ..clear()
+        ..addAll(<String>[
+          for (final p in allNodes)
+            resolveReg(p.$1, p.$2, resolvedNodeIpCache[p.$1] ?? '').$1,
+        ]);
       return true;
     } catch (_) {
       _lastDiskSig = '';
@@ -3887,7 +3937,7 @@ class FlClashBridge {
             return (p.id, l.isNotEmpty ? l : '订阅 #${p.id}');
           }(),
       ];
-      if (subs.isNotEmpty) knownSubs = subs;
+      knownSubs = subs;
       if (forceDiskReload) _lastDiskSig = '';
       final changed = await reloadMergedFromDisk(
         primaryId: curId,
@@ -6261,6 +6311,8 @@ class FlClashBridge {
       cfgRegs
         ..clear()
         ..addAll(byR.keys);
+    } else if (provKeys.isEmpty) {
+      cfgRegs.clear();
     }
     final cln = inAll.where((n) => !isInfoNode(n)).toList();
     final uIn = cln.isNotEmpty ? cln : inAll;
@@ -8050,15 +8102,100 @@ class FlClashBridge {
     return true;
   }
 
+  static String portableSubKey({required String url, required String label}) {
+    final u = url.trim();
+    if (u.isNotEmpty) return 'u:$u';
+    final l = label.trim();
+    if (l.isNotEmpty) return 'l:$l';
+    return '';
+  }
+
+  static Map<String, dynamic> buildBackupSubRefs({
+    required List<({int id, String url, String label})> subs,
+    required List<(int, String)> fallbackKnown,
+    required int? primaryId,
+    required Iterable<int> disabledIds,
+    required Map<String, int> countryPref,
+  }) {
+    final idToKey = <int, String>{};
+    for (final (id, lbl) in fallbackKnown) {
+      final k = portableSubKey(url: '', label: lbl);
+      if (k.isNotEmpty) idToKey[id] = k;
+    }
+    for (final s in subs) {
+      final k = portableSubKey(url: s.url, label: s.label);
+      if (k.isNotEmpty) idToKey[s.id] = k;
+    }
+    final pKey = primaryId != null ? (idToKey[primaryId] ?? '') : '';
+    return <String, dynamic>{
+      if (pKey.isNotEmpty) 'p': pKey,
+      'd': <String>[
+        for (final id in disabledIds)
+          if ((idToKey[id] ?? '').isNotEmpty) idToKey[id]!,
+      ],
+      'c': <String, String>{
+        for (final e in countryPref.entries)
+          if ((idToKey[e.value] ?? '').isNotEmpty) e.key: idToKey[e.value]!,
+      },
+    };
+  }
+
+  static ({int? primaryId, Set<int> disabledIds, Map<String, int> countryPref})
+  remapBackupSubRefs({
+    required Map<dynamic, dynamic> subRefs,
+    required List<({int id, String url, String label})> localSubs,
+  }) {
+    int? resolve(Object? rawKey) {
+      final key = '${rawKey ?? ''}'.trim();
+      if (key.startsWith('u:')) {
+        final target = key.substring(2).trim();
+        if (target.isEmpty) return null;
+        return localSubs.where((s) => s.url.trim() == target).firstOrNull?.id;
+      }
+      if (key.startsWith('l:')) {
+        final target = key.substring(2).trim();
+        if (target.isEmpty) return null;
+        return (localSubs
+                    .where(
+                      (s) => s.url.trim().isEmpty && s.label.trim() == target,
+                    )
+                    .firstOrNull ??
+                localSubs.where((s) => s.label.trim() == target).firstOrNull)
+            ?.id;
+      }
+      return null;
+    }
+
+    final primary = resolve(subRefs['p']);
+    final disabled = <int>{};
+    if (subRefs['d'] is List) {
+      for (final item in subRefs['d'] as List) {
+        final id = resolve(item);
+        if (id != null) disabled.add(id);
+      }
+    }
+    final pref = <String, int>{};
+    if (subRefs['c'] is Map) {
+      for (final e in (subRefs['c'] as Map).entries) {
+        final rc = '${e.key}'.trim().toUpperCase();
+        final id = resolve(e.value);
+        if (rc.isNotEmpty && id != null) pref[rc] = id;
+      }
+    }
+    return (primaryId: primary, disabledIds: disabled, countryPref: pref);
+  }
+
   static Future<({String slimPayload, List<String> slices})>
   buildQrBackupBundle(Ref ref, {bool includeSecrets = false}) async {
     await savePrefs();
     final profs = ref.read(profilesProvider);
     final ntf = ref.read(profilesProvider.notifier);
+    final subDescs = <({int id, String url, String label})>[];
     final subsJson = <Map<String, dynamic>>[
       for (final raw in profs)
         () {
           final p = ntf.labeled(raw);
+          subDescs.add((id: p.id, url: p.url, label: p.realLabel));
           return <String, dynamic>{
             'l': p.realLabel,
             'u': p.url,
@@ -8070,6 +8207,13 @@ class FlClashBridge {
           };
         }(),
     ];
+    final subRefs = buildBackupSubRefs(
+      subs: subDescs,
+      fallbackKnown: knownSubs,
+      primaryId: ref.read(currentProfileIdProvider),
+      disabledIds: disabledSubIds,
+      countryPref: countrySubPref,
+    );
     final stateFile = await _stateFile();
     Map<String, dynamic> stMap = <String, dynamic>{};
     if (await stateFile.exists()) {
@@ -8086,6 +8230,7 @@ class FlClashBridge {
     final slimDoc = <String, dynamic>{
       'v': 129,
       'subs': subsJson,
+      'subRefs': subRefs,
       'st': slimState,
     };
     final slimGz = gzip.encode(utf8.encode(jsonEncode(slimDoc)));
@@ -8098,6 +8243,7 @@ class FlClashBridge {
     final fullDoc = <String, dynamic>{
       'v': 129,
       'subs': subsJson,
+      'subRefs': subRefs,
       'st': fullState,
     };
     final fullB64 = base64UrlEncode(
@@ -8323,6 +8469,13 @@ class FlClashBridge {
               Map<String, dynamic>.from(item),
         ];
       }
+      final rawSubRefs = doc['subRefs'];
+      if (rawSubRefs is Map) {
+        stMap
+          ..remove('disabledSubIds')
+          ..remove('countrySubPref')
+          ..remove('knownSubs');
+      }
       stMap['v129DefaultsApplied'] = true;
       stMap['firstSubWizardDone'] = true;
       final f = await _stateFile();
@@ -8347,6 +8500,36 @@ class FlClashBridge {
             }
           }
         }
+      }
+      if (rawSubRefs is Map) {
+        final profs = ref.read(profilesProvider);
+        final ntf = ref.read(profilesProvider.notifier);
+        final localSubs = <({int id, String url, String label})>[
+          for (final raw in profs)
+            () {
+              final p = ntf.labeled(raw);
+              return (id: p.id, url: p.url, label: p.realLabel);
+            }(),
+        ];
+        final mapped = remapBackupSubRefs(
+          subRefs: rawSubRefs,
+          localSubs: localSubs,
+        );
+        disabledSubIds = mapped.disabledIds;
+        if (mergeAllSubs &&
+            localSubs.isNotEmpty &&
+            localSubs.every((s) => disabledSubIds.contains(s.id))) {
+          disabledSubIds.remove(mapped.primaryId ?? localSubs.first.id);
+        }
+        countrySubPref = mapped.countryPref;
+        knownSubs = <(int, String)>[
+          for (final s in localSubs)
+            (s.id, s.label.trim().isNotEmpty ? s.label.trim() : '订阅 #${s.id}'),
+        ];
+        if (mapped.primaryId != null) {
+          ref.read(currentProfileIdProvider.notifier).value = mapped.primaryId;
+        }
+        await savePrefs();
       }
       await refreshAllSubDiskStats(ref, force: true);
       await syncProfileNodesFromDisk(ref, force: true, forceDiskReload: true);
