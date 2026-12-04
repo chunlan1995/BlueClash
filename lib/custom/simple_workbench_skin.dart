@@ -47,7 +47,12 @@ Color _skBg(BuildContext c, SurfaceLevel lvl) {
 }
 
 bool get _skRetro => switch (_sk.edge) {
-  SkinEdge.bevel || SkinEdge.dos || SkinEdge.pixel || SkinEdge.crt => true,
+  SkinEdge.bevel ||
+  SkinEdge.dos ||
+  SkinEdge.pixel ||
+  SkinEdge.crt ||
+  SkinEdge.platinum ||
+  SkinEdge.mono => true,
   _ => false,
 };
 
@@ -112,6 +117,31 @@ Color _skLine(SkinRole role) {
       SkinRole.solid => const Color(0xFF3C7FB1),
       SkinRole.input => const Color(0xFFABADB3),
     },
+    BlueSkinId.vista => const Color(
+      0xFF7AD7E8,
+    ).withValues(alpha: a(0.5, 0.28, 0.45, 0.35)),
+    BlueSkinId.win10 =>
+      (_skDk ? const Color(0xFFFFFFFF) : const Color(0xFF000000)).withValues(
+        alpha: a(0.22, 0.14, 0.28, 0.24),
+      ),
+    BlueSkinId.platinum => const Color(0xFF262626),
+    BlueSkinId.aqua => switch (role) {
+      SkinRole.card => const Color(0xFFB4C5DC),
+      SkinRole.block => const Color(0xFFCBD8EA),
+      SkinRole.button || SkinRole.solid => const Color(0xFF0B53B8),
+      SkinRole.input => const Color(0xFF8EA4C2),
+    },
+    BlueSkinId.steampunk => const Color(
+      0xFFD4953B,
+    ).withValues(alpha: a(0.85, 0.5, 0.75, 0.55)),
+    BlueSkinId.blueprint => const Color(
+      0xFFD6EAFF,
+    ).withValues(alpha: a(0.75, 0.45, 0.65, 0.55)),
+    BlueSkinId.sakura =>
+      (_skDk ? const Color(0xFFFF8EB3) : const Color(0xFFE07A9A)).withValues(
+        alpha: a(0.45, 0.28, 0.42, 0.35),
+      ),
+    BlueSkinId.eink => const Color(0xFF141414),
     BlueSkinId.metro => const Color(0x00000000),
     BlueSkinId.cyberpunk => s.primary.withValues(
       alpha: a(0.55, 0.28, 0.4, 0.3),
@@ -130,7 +160,7 @@ Color _skLine(SkinRole role) {
     ).withValues(alpha: a(0.6, 0.3, 0.5, 0.4)),
     BlueSkinId.gameboy => const Color(0xFF0F380F),
     BlueSkinId.dos => const Color(0xFF55FFFF),
-    BlueSkinId.win98 => const Color(0xFF808080),
+    BlueSkinId.win95 || BlueSkinId.win98 => const Color(0xFF808080),
     _ => _skSurf?.line ?? const Color(0x1F000000),
   };
 }
@@ -147,8 +177,17 @@ List<BoxShadow>? _skShadows(int lvl) {
         SkinEdge.crt ||
         SkinEdge.pixel ||
         SkinEdge.flat ||
-        SkinEdge.ink:
+        SkinEdge.ink ||
+        SkinEdge.draft ||
+        SkinEdge.mono:
       return const <BoxShadow>[];
+    case SkinEdge.platinum:
+      return <BoxShadow>[
+        BoxShadow(
+          color: const Color(0x26000000),
+          offset: Offset(hi ? 2 : 1, hi ? 2 : 1),
+        ),
+      ];
     case SkinEdge.vapor:
       return <BoxShadow>[
         BoxShadow(
@@ -163,12 +202,12 @@ List<BoxShadow>? _skShadows(int lvl) {
           blurRadius: hi ? 24 : 16,
         ),
       ];
-    case SkinEdge.gilded:
+    case SkinEdge.gilded || SkinEdge.rivet:
       return <BoxShadow>[
         BoxShadow(
-          color: const Color(0x2E3A2A14),
+          color: const Color(0x381A0E05),
           offset: Offset(0, hi ? 10 : 5),
-          blurRadius: hi ? 24 : 14,
+          blurRadius: hi ? 22 : 12,
         ),
       ];
     case SkinEdge.luna:
@@ -179,11 +218,19 @@ List<BoxShadow>? _skShadows(int lvl) {
           blurRadius: hi ? 10 : 3,
         ),
       ];
-    case SkinEdge.aero:
+    case SkinEdge.aero || SkinEdge.sheen || SkinEdge.gel:
       return <BoxShadow>[
         BoxShadow(
-          color: Color(hi ? 0x40000000 : 0x26000000),
+          color: Color(hi ? 0x45000000 : 0x26000000),
           offset: Offset(0, hi ? 6 : 3),
+          blurRadius: hi ? 20 : 10,
+        ),
+      ];
+    case SkinEdge.petal:
+      return <BoxShadow>[
+        BoxShadow(
+          color: const Color(0x1FD84B78),
+          offset: Offset(0, hi ? 8 : 3),
           blurRadius: hi ? 20 : 10,
         ),
       ];
@@ -205,7 +252,7 @@ List<BoxShadow>? _skShadows(int lvl) {
 
 List<BoxShadow>? _skSolidShadow(Color ac) {
   final s = _sk;
-  if (s.isDefault || s.edge == SkinEdge.soft) {
+  if (s.isDefault || s.edge == SkinEdge.soft || s.edge == SkinEdge.petal) {
     return <BoxShadow>[
       BoxShadow(
         color: ac.withValues(alpha: 0.28),
@@ -221,10 +268,14 @@ List<BoxShadow>? _skSolidShadow(Color ac) {
     SkinEdge.vapor => const <BoxShadow>[
       BoxShadow(color: Color(0xCC01CDFE), offset: Offset(3, 3)),
     ],
-    SkinEdge.aero || SkinEdge.luna => <BoxShadow>[
+    SkinEdge.aero ||
+    SkinEdge.luna ||
+    SkinEdge.sheen ||
+    SkinEdge.gel ||
+    SkinEdge.rivet => <BoxShadow>[
       BoxShadow(
-        color: ac.withValues(alpha: 0.3),
-        blurRadius: 6,
+        color: ac.withValues(alpha: 0.34),
+        blurRadius: 8,
         offset: const Offset(0, 2),
       ),
     ],
@@ -249,6 +300,22 @@ Gradient? _skBtnGrad() => switch (_sk.id) {
     ],
     stops: <double>[0, 0.45, 0.5, 1],
   ),
+  BlueSkinId.vista => const LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: <Color>[Color(0xFF2D4352), Color(0xFF1D2E3B), Color(0xFF101C24)],
+    stops: <double>[0, 0.48, 1],
+  ),
+  BlueSkinId.aqua => const LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: <Color>[Color(0xFFFFFFFF), Color(0xFFEAF1FC), Color(0xFFD6E6FD)],
+  ),
+  BlueSkinId.platinum => const LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: <Color>[Color(0xFFF5F5F5), Color(0xFFDDDDDD)],
+  ),
   _ => null,
 };
 
@@ -264,7 +331,7 @@ _WaveInk _skWaveInk(bool up, bool dk) {
       bg: null,
       grid: null,
     ),
-    BlueSkinId.win98 || BlueSkinId.dos => (
+    BlueSkinId.win95 || BlueSkinId.win98 || BlueSkinId.dos => (
       line: up ? const Color(0xFFFFFF00) : const Color(0xFF00FF00),
       bg: const Color(0xFF000000),
       grid: const Color(0xFF008040),
@@ -274,10 +341,20 @@ _WaveInk _skWaveInk(bool up, bool dk) {
       bg: null,
       grid: const Color(0x3333FF66),
     ),
+    BlueSkinId.blueprint => (
+      line: up ? const Color(0xFFFFFFFF) : const Color(0xFF8CC8FF),
+      bg: const Color(0xFF072D5C),
+      grid: const Color(0x2ECBE4FF),
+    ),
     BlueSkinId.gameboy => (
       line: up ? const Color(0xFF306230) : const Color(0xFF0F380F),
       bg: null,
       grid: const Color(0x40306230),
+    ),
+    BlueSkinId.eink => (
+      line: const Color(0xFF141414),
+      bg: null,
+      grid: const Color(0x26141414),
     ),
     _ => (line: up ? s.accentFor(dk) : s.primaryFor(dk), bg: null, grid: null),
   };
@@ -315,6 +392,11 @@ Widget _skPageFx(double t, double dir, Widget child) {
           child: child,
         ),
       );
+    case SkinMotion.zoom:
+      return Opacity(
+        opacity: o,
+        child: Transform.scale(scale: 0.96 + 0.04 * o, child: child),
+      );
     case SkinMotion.drift:
       return Opacity(
         opacity: o,
@@ -339,10 +421,13 @@ Widget _skPageFx(double t, double dir, Widget child) {
 
 bool _skHasTaskbar(BlueSkin s) => switch (s.id) {
   BlueSkinId.dos ||
+  BlueSkinId.win95 ||
   BlueSkinId.win98 ||
   BlueSkinId.winxp ||
+  BlueSkinId.vista ||
   BlueSkinId.win7 ||
   BlueSkinId.metro ||
+  BlueSkinId.win10 ||
   BlueSkinId.win11 ||
   BlueSkinId.terminal ||
   BlueSkinId.gameboy => true,
@@ -352,7 +437,11 @@ bool _skHasTaskbar(BlueSkin s) => switch (s.id) {
 double _skTaskbarH(BlueSkin s, bool wide) {
   if (s.id == BlueSkinId.metro) return 60;
   if (!wide) return 60;
-  return s.id == BlueSkinId.win98 || s.id == BlueSkinId.dos ? 40 : 46;
+  return s.id == BlueSkinId.win95 ||
+          s.id == BlueSkinId.win98 ||
+          s.id == BlueSkinId.dos
+      ? 40
+      : 46;
 }
 
 String _skClockText(DateTime t) =>
@@ -465,7 +554,7 @@ class _SkOrbStartPainter extends CustomPainter {
 }
 
 BoxDecoration _skBarDeco(BlueSkin s) => switch (s.id) {
-  BlueSkinId.win98 => const BoxDecoration(
+  BlueSkinId.win95 || BlueSkinId.win98 => const BoxDecoration(
     color: Color(0xFFC0C0C0),
     border: Border(top: BorderSide(color: Color(0xFFFFFFFF), width: 2)),
   ),
@@ -483,6 +572,15 @@ BoxDecoration _skBarDeco(BlueSkin s) => switch (s.id) {
       stops: <double>[0, 0.1, 0.5, 0.9, 1],
     ),
   ),
+  BlueSkinId.vista => const BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: <Color>[Color(0xEB223440), Color(0xF20D171F), Color(0xF8060B10)],
+      stops: <double>[0, 0.45, 1],
+    ),
+    border: Border(top: BorderSide(color: Color(0x807AD7E8))),
+  ),
   BlueSkinId.win7 => const BoxDecoration(
     gradient: LinearGradient(
       begin: Alignment.topCenter,
@@ -490,6 +588,10 @@ BoxDecoration _skBarDeco(BlueSkin s) => switch (s.id) {
       colors: <Color>[Color(0xCC3A5068), Color(0xE6182333)],
     ),
     border: Border(top: BorderSide(color: Color(0x80FFFFFF))),
+  ),
+  BlueSkinId.win10 => const BoxDecoration(
+    color: Color(0xF2101010),
+    border: Border(top: BorderSide(color: Color(0x26FFFFFF))),
   ),
   BlueSkinId.win11 => BoxDecoration(
     color: _skDk ? const Color(0xF2202020) : const Color(0xF2F3F3F3),
@@ -537,7 +639,7 @@ class _SkTaskbar extends StatelessWidget {
   }
 
   Color get _clockInk => switch (skin.id) {
-    BlueSkinId.win98 => const Color(0xFF000000),
+    BlueSkinId.win95 || BlueSkinId.win98 => const Color(0xFF000000),
     BlueSkinId.win11 =>
       _skDk ? const Color(0xFFFFFFFF) : const Color(0xFF1A1A1A),
     BlueSkinId.terminal => const Color(0xFF33FF66),
@@ -549,7 +651,7 @@ class _SkTaskbar extends StatelessWidget {
     final label = AppTextStyle.caption1.of(c, emphasized: true);
     final h = _skTaskbarH(skin, wide) - 8;
     switch (skin.id) {
-      case BlueSkinId.win98:
+      case BlueSkinId.win95 || BlueSkinId.win98:
         return _press(
           DecoratedBox(
             decoration: const ShapeDecoration(
@@ -566,7 +668,7 @@ class _SkTaskbar extends StatelessWidget {
                   children: <Widget>[
                     _skFlag(14),
                     Text(
-                      '开始',
+                      skin.id == BlueSkinId.win95 ? 'Start' : '开始',
                       style: label.copyWith(color: const Color(0xFF000000)),
                     ),
                   ],
@@ -630,7 +732,7 @@ class _SkTaskbar extends StatelessWidget {
           ),
           () => _tap(0),
         );
-      case BlueSkinId.win7:
+      case BlueSkinId.vista || BlueSkinId.win7:
         return _press(
           Padding(
             padding: _ehv(6, 0),
@@ -641,6 +743,15 @@ class _SkTaskbar extends StatelessWidget {
                 child: Center(child: _skFlag(15)),
               ),
             ),
+          ),
+          () => _tap(0),
+        );
+      case BlueSkinId.win10:
+        return _press(
+          SizedBox(
+            width: 44,
+            height: _skTaskbarH(skin, wide),
+            child: Center(child: _skFlag(16, mono: const Color(0xFFFFFFFF))),
           ),
           () => _tap(0),
         );
@@ -667,7 +778,7 @@ class _SkTaskbar extends StatelessWidget {
         );
     final clock = _SkClock(style: st);
     switch (skin.id) {
-      case BlueSkinId.win98:
+      case BlueSkinId.win95 || BlueSkinId.win98:
         return Padding(
           padding: const EdgeInsets.only(left: 4),
           child: DecoratedBox(
@@ -706,7 +817,11 @@ class _SkTaskbar extends StatelessWidget {
             ),
           ),
         );
-      case BlueSkinId.win7 || BlueSkinId.win11 || BlueSkinId.terminal:
+      case BlueSkinId.vista ||
+          BlueSkinId.win7 ||
+          BlueSkinId.win10 ||
+          BlueSkinId.win11 ||
+          BlueSkinId.terminal:
         return Padding(padding: _ehv(12, 0), child: clock);
       default:
         return null;
@@ -784,7 +899,7 @@ class _SkTaskbar extends StatelessWidget {
   ) {
     final tc = t.clamp(0.0, 1.0);
     switch (skin.id) {
-      case BlueSkinId.win98:
+      case BlueSkinId.win95 || BlueSkinId.win98:
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 1.5, vertical: 4),
           child: DecoratedBox(
@@ -840,7 +955,10 @@ class _SkTaskbar extends StatelessWidget {
             ),
           ),
         );
-      case BlueSkinId.win7:
+      case BlueSkinId.vista || BlueSkinId.win7:
+        final glowCol = skin.id == BlueSkinId.vista
+            ? const Color(0xFF5CE1E6)
+            : const Color(0xFF7FD0FF);
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
           child: DecoratedBox(
@@ -862,9 +980,7 @@ class _SkTaskbar extends StatelessWidget {
               shadows: tc > 0.05
                   ? <BoxShadow>[
                       BoxShadow(
-                        color: const Color(
-                          0xFF7FD0FF,
-                        ).withValues(alpha: 0.35 * tc),
+                        color: glowCol.withValues(alpha: 0.35 * tc),
                         blurRadius: 10,
                       ),
                     ]
@@ -873,6 +989,40 @@ class _SkTaskbar extends StatelessWidget {
             child: Padding(
               padding: _ehv(3, 0),
               child: _content(c, spec, sel, const Color(0xFFFFFFFF), stacked),
+            ),
+          ),
+        );
+      case BlueSkinId.win10:
+        final ac = skin.primaryFor(true);
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 1),
+          child: ColoredBox(
+            color: const Color(0xFFFFFFFF).withValues(alpha: 0.1 * tc),
+            child: Stack(
+              children: <Widget>[
+                Positioned.fill(
+                  bottom: 3,
+                  child: Padding(
+                    padding: _ehv(3, 0),
+                    child: _content(
+                      c,
+                      spec,
+                      sel,
+                      const Color(
+                        0xFFFFFFFF,
+                      ).withValues(alpha: 0.72 + 0.28 * tc),
+                      stacked,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 4 * (1 - tc),
+                  right: 4 * (1 - tc),
+                  bottom: 0,
+                  height: 3,
+                  child: ColoredBox(color: ac.withValues(alpha: tc)),
+                ),
+              ],
             ),
           ),
         );
@@ -1066,8 +1216,9 @@ class _SkTaskbar extends StatelessWidget {
       );
     }
     final pad = switch (skin.id) {
+      BlueSkinId.win95 ||
       BlueSkinId.win98 => const EdgeInsets.symmetric(horizontal: 3),
-      BlueSkinId.winxp => EdgeInsets.zero,
+      BlueSkinId.winxp || BlueSkinId.win10 => EdgeInsets.zero,
       _ => const EdgeInsets.symmetric(horizontal: 4),
     };
     return RepaintBoundary(
@@ -1155,6 +1306,101 @@ class _SkFloatDock extends StatelessWidget {
           ),
         ],
       ),
+      BlueSkinId.platinum => ShapeDecoration(
+        color: const Color(0xFFDDDDDD),
+        shape: SkinBorder(
+          edge: SkinEdge.platinum,
+          role: SkinRole.card,
+          radius: r,
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(color: Color(0x33000000), offset: Offset(2, 2)),
+        ],
+      ),
+      BlueSkinId.aqua => ShapeDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[Color(0xF0FFFFFF), Color(0xE6DCE7F7)],
+        ),
+        shape: SkinBorder(
+          edge: SkinEdge.gel,
+          role: SkinRole.card,
+          radius: r,
+          tone: const Color(0xFF9EB4D0),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x2E0A3870),
+            offset: Offset(0, 6),
+            blurRadius: 18,
+          ),
+        ],
+      ),
+      BlueSkinId.material => ShapeDecoration(
+        color: _skDk ? const Color(0xF22B2930) : const Color(0xF5ECE6F0),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: r,
+          side: BorderSide(
+            color: _skDk ? const Color(0x29FFFFFF) : const Color(0x1A000000),
+          ),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x22000000),
+            offset: Offset(0, 4),
+            blurRadius: 14,
+          ),
+        ],
+      ),
+      BlueSkinId.steampunk => ShapeDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[Color(0xF5332216), Color(0xF51E140C)],
+        ),
+        shape: SkinBorder(
+          edge: SkinEdge.rivet,
+          role: SkinRole.card,
+          radius: r,
+          tone: const Color(0xFFD4953B),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x52000000),
+            offset: Offset(0, 6),
+            blurRadius: 18,
+          ),
+        ],
+      ),
+      BlueSkinId.blueprint => const ShapeDecoration(
+        color: Color(0xF2083266),
+        shape: SkinBorder(
+          edge: SkinEdge.draft,
+          role: SkinRole.card,
+          tone: Color(0xCCD6EAFF),
+        ),
+      ),
+      BlueSkinId.sakura => ShapeDecoration(
+        color: _skDk ? const Color(0xF02B1B24) : const Color(0xF5FFF7FA),
+        shape: SkinBorder(
+          edge: SkinEdge.petal,
+          role: SkinRole.card,
+          radius: r,
+          tone: _skDk ? const Color(0x73FF8EB3) : const Color(0x73E58AA6),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x24D84B78),
+            offset: Offset(0, 6),
+            blurRadius: 18,
+          ),
+        ],
+      ),
+      BlueSkinId.eink => ShapeDecoration(
+        color: const Color(0xFFFAF9F5),
+        shape: SkinBorder(edge: SkinEdge.mono, role: SkinRole.card, radius: r),
+      ),
       _ => ShapeDecoration(
         color: const Color(0xF5FBF9F3),
         shape: SkinBorder(
@@ -1196,6 +1442,64 @@ class _SkFloatDock extends StatelessWidget {
           side: const BorderSide(color: Color(0xCCC9A461)),
         ),
       ),
+      BlueSkinId.platinum => ShapeDecoration(
+        color: const Color(0xFF333399),
+        shape: SkinBorder(
+          edge: SkinEdge.platinum,
+          role: SkinRole.button,
+          pressed: true,
+          radius: r,
+        ),
+      ),
+      BlueSkinId.aqua => ShapeDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: s.gradPrimary,
+        ),
+        shape: SkinBorder(
+          edge: SkinEdge.gel,
+          role: SkinRole.solid,
+          radius: r,
+          tone: const Color(0xFF084FB8),
+        ),
+      ),
+      BlueSkinId.material => ShapeDecoration(
+        color: _skDk ? const Color(0xFF4A4458) : const Color(0xFFE8DEF8),
+        shape: RoundedSuperellipseBorder(borderRadius: r),
+      ),
+      BlueSkinId.steampunk => ShapeDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: s.gradPrimary,
+        ),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: r,
+          side: const BorderSide(color: Color(0xFFF5D89E)),
+        ),
+      ),
+      BlueSkinId.blueprint => const ShapeDecoration(
+        color: Color(0x338CC8FF),
+        shape: SkinBorder(
+          edge: SkinEdge.draft,
+          role: SkinRole.button,
+          tone: Color(0xFFFFFFFF),
+        ),
+      ),
+      BlueSkinId.sakura => ShapeDecoration(
+        color: _skDk ? const Color(0x38FF8EB3) : const Color(0x26D84B78),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: r,
+          side: BorderSide(
+            color: _skDk ? const Color(0x99FF8EB3) : const Color(0x99D84B78),
+          ),
+        ),
+      ),
+      BlueSkinId.eink => ShapeDecoration(
+        color: const Color(0xFF141414),
+        shape: SkinBorder(edge: SkinEdge.mono, role: SkinRole.solid, radius: r),
+      ),
       _ => ShapeDecoration(
         color: const Color(0x14C23B22),
         shape: SkinBorder(
@@ -1212,6 +1516,19 @@ class _SkFloatDock extends StatelessWidget {
     BlueSkinId.cyberpunk => (skin.primary, const Color(0xFF7D8DB8)),
     BlueSkinId.vaporwave => (skin.onPrimary, const Color(0xFFCDA9E6)),
     BlueSkinId.classical => (const Color(0xFFF3D9A0), const Color(0xD9C9B38F)),
+    BlueSkinId.platinum => (const Color(0xFFFFFFFF), const Color(0xFF222222)),
+    BlueSkinId.aqua => (const Color(0xFFFFFFFF), const Color(0xFF3A485C)),
+    BlueSkinId.material =>
+      _skDk
+          ? (const Color(0xFFE8DEF8), const Color(0xFFCAC4D0))
+          : (const Color(0xFF1D192B), const Color(0xFF49454F)),
+    BlueSkinId.steampunk => (const Color(0xFF1C1006), const Color(0xFFC8AF8E)),
+    BlueSkinId.blueprint => (const Color(0xFFFFFFFF), const Color(0xFF9AC5F0)),
+    BlueSkinId.sakura =>
+      _skDk
+          ? (const Color(0xFFFFB3CC), const Color(0xFFCFA8B6))
+          : (const Color(0xFFC23262), const Color(0xFF825668)),
+    BlueSkinId.eink => (const Color(0xFFF7F6F2), const Color(0xFF222222)),
     _ => (const Color(0xFFC23B22), const Color(0xFF6B655E)),
   };
 
@@ -1402,6 +1719,26 @@ class _SkinWindow extends StatelessWidget {
     final page = _skSurf?.page ?? const Color(0xFFFFFFFF);
     final Widget frame;
     switch (skin.id) {
+      case BlueSkinId.win95:
+        frame = DecoratedBox(
+          decoration: const ShapeDecoration(
+            color: Color(0xFFC0C0C0),
+            shape: SkinBorder(edge: SkinEdge.bevel),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Column(
+              spacing: 2,
+              children: <Widget>[
+                ColoredBox(
+                  color: const Color(0xFF000080),
+                  child: _bar(context, height: 22, fg: const Color(0xFFFFFFFF)),
+                ),
+                Expanded(child: child),
+              ],
+            ),
+          ),
+        );
       case BlueSkinId.win98:
         frame = DecoratedBox(
           decoration: const ShapeDecoration(
@@ -1517,6 +1854,61 @@ class _SkinWindow extends StatelessWidget {
             ),
           ),
         );
+      case BlueSkinId.vista:
+        frame = DecoratedBox(
+          decoration: const ShapeDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[
+                Color(0xEB223846),
+                Color(0xE60E1C26),
+                Color(0xEB1A2E3B),
+                Color(0xF0081118),
+              ],
+              stops: <double>[0, 0.46, 0.52, 1],
+            ),
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.all(Radius.circular(7)),
+              side: BorderSide(color: Color(0x807AD7E8)),
+            ),
+            shadows: <BoxShadow>[
+              BoxShadow(
+                color: Color(0x80000000),
+                offset: Offset(0, 8),
+                blurRadius: 24,
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+            child: Column(
+              children: <Widget>[
+                _bar(
+                  context,
+                  height: 28,
+                  fg: const Color(0xFFEBF6FF),
+                  bold: false,
+                  shadows: const <Shadow>[
+                    Shadow(color: Color(0x9928B8A0), blurRadius: 8),
+                  ],
+                ),
+                Expanded(
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: page,
+                      shape: const RoundedSuperellipseBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(2)),
+                        side: BorderSide(color: Color(0x597AD7E8)),
+                      ),
+                    ),
+                    child: ClipRect(child: child),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
       case BlueSkinId.win7:
         frame = DecoratedBox(
           decoration: const ShapeDecoration(
@@ -1568,6 +1960,186 @@ class _SkinWindow extends StatelessWidget {
                     child: ClipRect(child: child),
                   ),
                 ),
+              ],
+            ),
+          ),
+        );
+      case BlueSkinId.win10:
+        final ac = skin.primaryFor(_skDk);
+        frame = DecoratedBox(
+          decoration: ShapeDecoration(
+            color: page,
+            shape: RoundedSuperellipseBorder(side: BorderSide(color: ac)),
+            shadows: wide
+                ? const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0x4D000000),
+                      offset: Offset(0, 6),
+                      blurRadius: 20,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Column(
+            children: <Widget>[
+              ColoredBox(
+                color: ac,
+                child: _bar(
+                  context,
+                  height: 30,
+                  fg: const Color(0xFFFFFFFF),
+                  bold: false,
+                ),
+              ),
+              Expanded(child: child),
+            ],
+          ),
+        );
+      case BlueSkinId.platinum:
+        frame = DecoratedBox(
+          decoration: const ShapeDecoration(
+            color: Color(0xFFDDDDDD),
+            shape: SkinBorder(edge: SkinEdge.platinum),
+            shadows: <BoxShadow>[
+              BoxShadow(color: Color(0x40000000), offset: Offset(2, 2)),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Column(
+              spacing: 2,
+              children: <Widget>[
+                SizedBox(
+                  height: 22,
+                  child: Row(
+                    spacing: 6,
+                    children: <Widget>[
+                      const DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: Color(0xFFCCCCCC),
+                          shape: SkinBorder(
+                            edge: SkinEdge.platinum,
+                            role: SkinRole.button,
+                          ),
+                        ),
+                        child: SizedBox.square(dimension: 13),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            _caption,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.caption1
+                                .of(context, emphasized: true)
+                                .copyWith(color: const Color(0xFF111111)),
+                          ),
+                        ),
+                      ),
+                      const DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: Color(0xFFCCCCCC),
+                          shape: SkinBorder(
+                            edge: SkinEdge.platinum,
+                            role: SkinRole.button,
+                          ),
+                        ),
+                        child: SizedBox.square(dimension: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: page,
+                      shape: const SkinBorder(
+                        edge: SkinEdge.platinum,
+                        role: SkinRole.input,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(1),
+                      child: child,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      case BlueSkinId.aqua:
+        final topR = wide ? 9.0 : 0.0;
+        frame = DecoratedBox(
+          decoration: ShapeDecoration(
+            color: page,
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(topR)),
+              side: const BorderSide(color: Color(0xFF9EB4D0)),
+            ),
+            shadows: wide
+                ? const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0x380A2540),
+                      offset: Offset(0, 8),
+                      blurRadius: 24,
+                    ),
+                  ]
+                : null,
+          ),
+          child: ClipRSuperellipse(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(topR)),
+            child: Column(
+              children: <Widget>[
+                DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[Color(0xFFF6F8FB), Color(0xFFDCE2EC)],
+                    ),
+                    border: Border(
+                      bottom: BorderSide(color: Color(0xFFB4C0D0)),
+                    ),
+                  ),
+                  child: SizedBox(
+                    height: 28,
+                    child: Padding(
+                      padding: _ehv(10, 0),
+                      child: Row(
+                        spacing: 6,
+                        children: <Widget>[
+                          for (final col in const <Color>[
+                            Color(0xFFFF5F57),
+                            Color(0xFFFEBC2E),
+                            Color(0xFF28C840),
+                          ])
+                            DecoratedBox(
+                              decoration: ShapeDecoration(
+                                color: col,
+                                shape: AppShape.circle,
+                              ),
+                              child: const SizedBox.square(dimension: 11),
+                            ),
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                _caption,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyle.caption1
+                                    .of(context, emphasized: true)
+                                    .copyWith(color: const Color(0xFF1E2430)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 45),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(child: child),
               ],
             ),
           ),

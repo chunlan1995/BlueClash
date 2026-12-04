@@ -1007,6 +1007,10 @@ class _SmoothWavePainter extends CustomPainter {
       _scope(canvas, size, pts);
       return;
     }
+    if (style == SkinWave.draft) {
+      _draft(canvas, size, pts);
+      return;
+    }
     final path = Path()..moveTo(pts.first.dx, pts.first.dy);
     for (var i = 1; i < pts.length; i++) {
       final p0 = pts[i - 1];
@@ -1105,6 +1109,26 @@ class _SmoothWavePainter extends CustomPainter {
         ),
         Paint()..color = color,
       );
+    }
+  }
+
+  void _draft(Canvas canvas, Size size, List<Offset> pts) {
+    final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 1; i < pts.length; i++) {
+      path.lineTo(pts[i].dx, pts[i].dy);
+    }
+    final stroke = Paint()
+      ..color = color.withValues(alpha: liveSpeed > 0 ? 0.95 : 0.55)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.drawPath(path, stroke);
+    final tick = Paint()
+      ..color = color.withValues(alpha: liveSpeed > 0 ? 0.85 : 0.4)
+      ..strokeWidth = 1;
+    for (var i = 1; i < pts.length - 1; i += 2) {
+      final p = pts[i];
+      canvas.drawLine(Offset(p.dx - 2.5, p.dy), Offset(p.dx + 2.5, p.dy), tick);
+      canvas.drawLine(Offset(p.dx, p.dy - 2.5), Offset(p.dx, p.dy + 2.5), tick);
     }
   }
 

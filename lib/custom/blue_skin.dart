@@ -19,9 +19,19 @@ enum BlueSkinId {
   vaporwave,
   terminal,
   gameboy,
+  win95,
+  vista,
+  win10,
+  platinum,
+  aqua,
+  material,
+  steampunk,
+  blueprint,
+  sakura,
+  eink,
 }
 
-enum SkinMotion { spring, smooth, instant, stepped, glitch, drift, slide }
+enum SkinMotion { spring, smooth, instant, stepped, glitch, drift, slide, zoom }
 
 enum SkinRole { card, block, button, solid, input }
 
@@ -39,9 +49,16 @@ enum SkinEdge {
   crt,
   dos,
   pixel,
+  platinum,
+  gel,
+  sheen,
+  rivet,
+  draft,
+  mono,
+  petal,
 }
 
-enum SkinWave { smooth, scope, neon, engrave, bars }
+enum SkinWave { smooth, scope, neon, engrave, bars, draft }
 
 class SkinSurfaces {
   const SkinSurfaces({
@@ -170,6 +187,7 @@ class BlueSkin {
     SkinMotion.glitch => Curves.easeOutExpo,
     SkinMotion.drift => Curves.easeInOutSine,
     SkinMotion.slide => Curves.easeOutExpo,
+    SkinMotion.zoom => Curves.easeOutQuart,
   };
 
   Curve get pop => switch (motionKind) {
@@ -217,11 +235,14 @@ _Font _font(BlueSkinId id) {
       lin = Platform.isLinux;
   const none = (family: null, fallback: null);
   switch (id) {
-    case BlueSkinId.win98 || BlueSkinId.winxp:
+    case BlueSkinId.win95 || BlueSkinId.win98 || BlueSkinId.winxp:
       return win
           ? (family: 'Tahoma', fallback: <String>['Microsoft YaHei', 'SimSun'])
           : none;
-    case BlueSkinId.dos || BlueSkinId.terminal || BlueSkinId.gameboy:
+    case BlueSkinId.dos ||
+        BlueSkinId.terminal ||
+        BlueSkinId.gameboy ||
+        BlueSkinId.blueprint:
       if (win) {
         return (
           family: 'Consolas',
@@ -236,7 +257,7 @@ _Font _font(BlueSkinId id) {
         );
       }
       return (family: 'monospace', fallback: null);
-    case BlueSkinId.classical:
+    case BlueSkinId.classical || BlueSkinId.steampunk || BlueSkinId.eink:
       if (win) {
         return (family: 'Georgia', fallback: <String>['SimSun', 'NSimSun']);
       }
@@ -250,7 +271,7 @@ _Font _font(BlueSkinId id) {
         );
       }
       return (family: 'serif', fallback: <String>['Noto Serif CJK SC']);
-    case BlueSkinId.inkwash:
+    case BlueSkinId.inkwash || BlueSkinId.sakura:
       if (win) {
         return (family: 'KaiTi', fallback: <String>['STKaiti', 'SimSun']);
       }
@@ -746,20 +767,399 @@ abstract final class BlueSkins {
     wave: SkinWave.scope,
   );
 
+  static const win95 = BlueSkin(
+    id: BlueSkinId.win95,
+    name: 'Windows 95',
+    era: '1995 · 启航青桌面',
+    windows: true,
+    brightness: Brightness.light,
+    primary: Color(0xFF000080),
+    accent: Color(0xFF008080),
+    success: Color(0xFF008000),
+    warn: Color(0xFF808000),
+    danger: Color(0xFFA80000),
+    violet: Color(0xFF800080),
+    neutral: Color(0xFF606060),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFF000080), Color(0xFF000080)],
+    gradRun: <Color>[Color(0xFF008080), Color(0xFF008080)],
+    edge: SkinEdge.bevel,
+    preview: <Color>[Color(0xFF008080), Color(0xFFC0C0C0), Color(0xFF000080)],
+    light: SkinSurfaces(
+      page: Color(0xFFC0C0C0),
+      card: Color(0xFFC0C0C0),
+      block: Color(0xFFB8B8B8),
+      inset: Color(0xFFFFFFFF),
+      fg: Color(0xFF000000),
+      muted: Color(0xFF3A3A3A),
+      line: Color(0xFF808080),
+    ),
+    radius: 0,
+    motion: 0,
+    motionKind: SkinMotion.instant,
+    wave: SkinWave.scope,
+    framed: true,
+  );
+
+  static const vista = BlueSkin(
+    id: BlueSkinId.vista,
+    name: 'Windows Vista',
+    era: '2007 · 黑曜极光',
+    windows: true,
+    brightness: Brightness.dark,
+    primary: Color(0xFF28B8A0),
+    accent: Color(0xFF5CE1E6),
+    success: Color(0xFF3ED67E),
+    warn: Color(0xFFF5B841),
+    danger: Color(0xFFE05246),
+    violet: Color(0xFF8B7BF6),
+    neutral: Color(0xFF7D95A6),
+    onPrimary: Color(0xFF041A18),
+    gradPrimary: <Color>[Color(0xFF5CE1E6), Color(0xFF16857A)],
+    gradRun: <Color>[Color(0xFF5BF096), Color(0xFF1A9E6C)],
+    edge: SkinEdge.sheen,
+    preview: <Color>[Color(0xFF071A1E), Color(0xFF13262E), Color(0xFF28B8A0)],
+    dark: SkinSurfaces(
+      page: Color(0xFF0A141A),
+      card: Color(0xEB111F28),
+      block: Color(0xE6182A36),
+      inset: Color(0xFF070F14),
+      fg: Color(0xFFEBF6FF),
+      muted: Color(0xFF93B0C2),
+      line: Color(0x667AD7E8),
+    ),
+    radius: 0.45,
+    framed: true,
+    ambient: true,
+    glow: Color(0xFF28B8A0),
+  );
+
+  static const win10 = BlueSkin(
+    id: BlueSkinId.win10,
+    name: 'Windows 10',
+    era: '2015 · 锐利扁平',
+    windows: true,
+    primary: Color(0xFF0078D7),
+    accent: Color(0xFF0099BC),
+    success: Color(0xFF107C10),
+    warn: Color(0xFFD88400),
+    danger: Color(0xFFE81123),
+    violet: Color(0xFF744DA9),
+    neutral: Color(0xFF666666),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFF0078D7), Color(0xFF0063B1)],
+    gradRun: <Color>[Color(0xFF10893E), Color(0xFF107C10)],
+    edge: SkinEdge.flat,
+    preview: <Color>[Color(0xFF004E8C), Color(0xFF1F1F1F), Color(0xFF0078D7)],
+    light: SkinSurfaces(
+      page: Color(0xFFEDEDED),
+      card: Color(0xFFFFFFFF),
+      block: Color(0xFFF5F5F5),
+      inset: Color(0xFFFFFFFF),
+      fg: Color(0xFF111111),
+      muted: Color(0xFF5C5C5C),
+      line: Color(0x26000000),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF121212),
+      card: Color(0xFF1F1F1F),
+      block: Color(0xFF292929),
+      inset: Color(0xFF0A0A0A),
+      fg: Color(0xFFFFFFFF),
+      muted: Color(0xFFB8B8B8),
+      line: Color(0x2EFFFFFF),
+      primary: Color(0xFF3AA0F3),
+      accent: Color(0xFF4CC2FF),
+    ),
+    radius: 0,
+    pill: false,
+    motion: 0.75,
+    motionKind: SkinMotion.zoom,
+    wave: SkinWave.bars,
+    framed: true,
+  );
+
+  static const platinum = BlueSkin(
+    id: BlueSkinId.platinum,
+    name: 'Mac OS 9',
+    era: '1999 · 白金横纹',
+    windows: false,
+    brightness: Brightness.light,
+    primary: Color(0xFF333399),
+    accent: Color(0xFF6666CC),
+    success: Color(0xFF1E7A34),
+    warn: Color(0xFFA86800),
+    danger: Color(0xFFB81D1D),
+    violet: Color(0xFF663399),
+    neutral: Color(0xFF666666),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFF6666CC), Color(0xFF333399)],
+    gradRun: <Color>[Color(0xFF339944), Color(0xFF1E7A34)],
+    edge: SkinEdge.platinum,
+    preview: <Color>[Color(0xFF6688BB), Color(0xFFDDDDDD), Color(0xFF333399)],
+    light: SkinSurfaces(
+      page: Color(0xFFDDDDDD),
+      card: Color(0xFFEEEEEE),
+      block: Color(0xFFE2E2E2),
+      inset: Color(0xFFFFFFFF),
+      fg: Color(0xFF111111),
+      muted: Color(0xFF4F4F4F),
+      line: Color(0xFF262626),
+    ),
+    radius: 0.14,
+    pill: false,
+    motion: 0.55,
+    motionKind: SkinMotion.smooth,
+    wave: SkinWave.scope,
+    framed: true,
+  );
+
+  static const aqua = BlueSkin(
+    id: BlueSkinId.aqua,
+    name: 'Mac OS X Aqua',
+    era: '2001 · 水滴凝露',
+    windows: false,
+    brightness: Brightness.light,
+    primary: Color(0xFF0A6CFF),
+    accent: Color(0xFF38A8FF),
+    success: Color(0xFF28C840),
+    warn: Color(0xFFE59900),
+    danger: Color(0xFFFF5F57),
+    violet: Color(0xFF6E56CF),
+    neutral: Color(0xFF6C7686),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFF6CC0FF), Color(0xFF0A6CFF)],
+    gradRun: <Color>[Color(0xFF6CE878), Color(0xFF1FA637)],
+    edge: SkinEdge.gel,
+    preview: <Color>[Color(0xFF2A7EE8), Color(0xFFF6F7FA), Color(0xFF0A6CFF)],
+    light: SkinSurfaces(
+      page: Color(0xFFECEFF5),
+      card: Color(0xFFFFFFFF),
+      block: Color(0xFFF4F6FA),
+      inset: Color(0xFFFFFFFF),
+      fg: Color(0xFF141820),
+      muted: Color(0xFF556070),
+      line: Color(0xFF9EB4D0),
+    ),
+    radius: 0.85,
+    motionKind: SkinMotion.spring,
+    framed: true,
+    ambient: true,
+    glow: Color(0xFF38A8FF),
+  );
+
+  static const material = BlueSkin(
+    id: BlueSkinId.material,
+    name: 'Material You',
+    era: '2024 · 动态莫奈',
+    windows: false,
+    primary: Color(0xFF6750A4),
+    accent: Color(0xFF7D5260),
+    success: Color(0xFF2E7D32),
+    warn: Color(0xFFCE7E00),
+    danger: Color(0xFFB3261E),
+    violet: Color(0xFF7F67BE),
+    neutral: Color(0xFF625B71),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFF8B72CE), Color(0xFF6750A4)],
+    gradRun: <Color>[Color(0xFF4CAF50), Color(0xFF2E7D32)],
+    edge: SkinEdge.soft,
+    preview: <Color>[Color(0xFFEADDFF), Color(0xFFFEF7FF), Color(0xFF6750A4)],
+    light: SkinSurfaces(
+      page: Color(0xFFF7F2FA),
+      card: Color(0xFFFFFFFF),
+      block: Color(0xFFECE6F0),
+      inset: Color(0xFFF3EDF7),
+      fg: Color(0xFF1D1B20),
+      muted: Color(0xFF49454F),
+      line: Color(0x2949454F),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF141218),
+      card: Color(0xFF211F26),
+      block: Color(0xFF2B2930),
+      inset: Color(0xFF1D1B20),
+      fg: Color(0xFFE6E0E9),
+      muted: Color(0xFFCAC4D0),
+      line: Color(0x33CAC4D0),
+      primary: Color(0xFFD0BCFF),
+      accent: Color(0xFFEFB8C8),
+    ),
+    radius: 1.22,
+    motionKind: SkinMotion.spring,
+  );
+
+  static const steampunk = BlueSkin(
+    id: BlueSkinId.steampunk,
+    name: '蒸汽朋克',
+    era: '1889 · 黄铜齿轮',
+    windows: false,
+    brightness: Brightness.dark,
+    primary: Color(0xFFD4953B),
+    accent: Color(0xFFE07A3F),
+    success: Color(0xFF6BA353),
+    warn: Color(0xFFE8A838),
+    danger: Color(0xFFC94A38),
+    violet: Color(0xFF9C6B8E),
+    neutral: Color(0xFF9E8872),
+    onPrimary: Color(0xFF1C1208),
+    gradPrimary: <Color>[Color(0xFFE8B45A), Color(0xFFB36B24)],
+    gradRun: <Color>[Color(0xFF88BD64), Color(0xFF4F8238)],
+    edge: SkinEdge.rivet,
+    preview: <Color>[Color(0xFF1A120C), Color(0xFF291D14), Color(0xFFD4953B)],
+    dark: SkinSurfaces(
+      page: Color(0xFF18100B),
+      card: Color(0xF2251A12),
+      block: Color(0xFF302218),
+      inset: Color(0xFF120C08),
+      fg: Color(0xFFF5E3C3),
+      muted: Color(0xFFB89E7E),
+      line: Color(0xB3C88A36),
+    ),
+    radius: 0.35,
+    motion: 1.2,
+    motionKind: SkinMotion.drift,
+    wave: SkinWave.engrave,
+    ambient: true,
+    glow: Color(0xFFD4953B),
+  );
+
+  static const blueprint = BlueSkin(
+    id: BlueSkinId.blueprint,
+    name: '工程蓝图',
+    era: '1952 · 制图坐标',
+    windows: false,
+    brightness: Brightness.dark,
+    primary: Color(0xFF8CC8FF),
+    accent: Color(0xFFFFFFFF),
+    success: Color(0xFF72F2B8),
+    warn: Color(0xFFFFE066),
+    danger: Color(0xFFFF7A7A),
+    violet: Color(0xFFB8B8FF),
+    neutral: Color(0xFF85B2E0),
+    onPrimary: Color(0xFF072B59),
+    gradPrimary: <Color>[Color(0xFFB8DCFF), Color(0xFF6BB2FF)],
+    gradRun: <Color>[Color(0xFF72F2B8), Color(0xFF45C990)],
+    edge: SkinEdge.draft,
+    preview: <Color>[Color(0xFF0A3D7A), Color(0xFF0E4B94), Color(0xFFFFFFFF)],
+    dark: SkinSurfaces(
+      page: Color(0xFF0A3D7A),
+      card: Color(0xF00E4B91),
+      block: Color(0xE61356A3),
+      inset: Color(0xFF072D5C),
+      fg: Color(0xFFF4F9FF),
+      muted: Color(0xFFA6CCF5),
+      line: Color(0x99CBE4FF),
+    ),
+    radius: 0,
+    pill: false,
+    motion: 0.65,
+    motionKind: SkinMotion.zoom,
+    wave: SkinWave.draft,
+  );
+
+  static const sakura = BlueSkin(
+    id: BlueSkinId.sakura,
+    name: '落樱和风',
+    era: '春日 · 绯樱漫舞',
+    windows: false,
+    primary: Color(0xFFD84B78),
+    accent: Color(0xFFF0789C),
+    success: Color(0xFF3E8E63),
+    warn: Color(0xFFD68928),
+    danger: Color(0xFFD63855),
+    violet: Color(0xFF9C5BB5),
+    neutral: Color(0xFF8F6E7A),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFFF486A8), Color(0xFFD84B78)],
+    gradRun: <Color>[Color(0xFF5BB381), Color(0xFF388A5C)],
+    edge: SkinEdge.petal,
+    preview: <Color>[Color(0xFFFFE4EC), Color(0xFFFFFFFF), Color(0xFFD84B78)],
+    light: SkinSurfaces(
+      page: Color(0xFFFFF2F6),
+      card: Color(0xF2FFFFFF),
+      block: Color(0xFFFCE6EE),
+      inset: Color(0xFFFFFAFC),
+      fg: Color(0xFF361824),
+      muted: Color(0xFF825668),
+      line: Color(0x66E58AA6),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF1A1015),
+      card: Color(0xEB261820),
+      block: Color(0xE633202B),
+      inset: Color(0xFF120B0E),
+      fg: Color(0xFFFFEBF2),
+      muted: Color(0xFFCFA8B6),
+      line: Color(0x59FF8EB3),
+      primary: Color(0xFFFF8EB3),
+      accent: Color(0xFFFFB3CC),
+    ),
+    radius: 1.05,
+    motion: 1.25,
+    motionKind: SkinMotion.drift,
+    ambient: true,
+    glow: Color(0xFFF0789C),
+  );
+
+  static const eink = BlueSkin(
+    id: BlueSkinId.eink,
+    name: '墨水屏',
+    era: '电子纸 · 纯粹黑白',
+    windows: false,
+    brightness: Brightness.light,
+    primary: Color(0xFF141414),
+    accent: Color(0xFF2E2E2E),
+    success: Color(0xFF1F1F1F),
+    warn: Color(0xFF3B3B3B),
+    danger: Color(0xFF111111),
+    violet: Color(0xFF292929),
+    neutral: Color(0xFF595959),
+    onPrimary: Color(0xFFF7F6F2),
+    gradPrimary: <Color>[Color(0xFF1A1A1A), Color(0xFF1A1A1A)],
+    gradRun: <Color>[Color(0xFF141414), Color(0xFF141414)],
+    edge: SkinEdge.mono,
+    preview: <Color>[Color(0xFFF4F3EE), Color(0xFFFAF9F5), Color(0xFF141414)],
+    light: SkinSurfaces(
+      page: Color(0xFFF2F0EA),
+      card: Color(0xFFFAF9F5),
+      block: Color(0xFFE8E6DF),
+      inset: Color(0xFFFFFFFF),
+      fg: Color(0xFF111111),
+      muted: Color(0xFF52514E),
+      line: Color(0xFF1A1A1A),
+    ),
+    radius: 0.18,
+    pill: false,
+    motion: 0,
+    motionKind: SkinMotion.instant,
+    wave: SkinWave.engrave,
+  );
+
   static const List<BlueSkin> all = <BlueSkin>[
     aurora,
     glass,
+    material,
+    sakura,
+    platinum,
+    aqua,
     cyberpunk,
     classical,
     inkwash,
+    steampunk,
+    blueprint,
     vaporwave,
     terminal,
     gameboy,
+    eink,
     dos,
+    win95,
     win98,
     winxp,
+    vista,
     win7,
     metro,
+    win10,
     win11,
   ];
 

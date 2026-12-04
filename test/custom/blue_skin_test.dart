@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_clash/custom/blue_skin.dart';
 import 'package:fl_clash/custom/blue_skin_paint.dart';
 import 'package:flutter/widgets.dart';
@@ -5,28 +7,55 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 void main() {
-  test('every skin resolves a scheme, radius and motion', () {
-    final base = ColorScheme.fromSeed(seedColor: const Color(0xFF2563EB));
-    expect(BlueSkins.all.length, BlueSkinId.values.length);
-    for (final s in BlueSkins.all) {
-      final scheme = s.schemeFor(base);
-      if (s.fixedBrightness) expect(scheme.brightness, s.brightness);
-      expect(s.r(28), greaterThanOrEqualTo(0));
-      expect(s.ms(220).inMilliseconds, greaterThanOrEqualTo(0));
-      expect(BlueSkins.of(s.id.name).id, s.id);
-    }
-    expect(BlueSkins.of('missing').id, BlueSkinId.aurora);
-  });
+  test(
+    'every skin resolves unique metadata and readable light/dark contrast',
+    () {
+      final lightBase = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF2563EB),
+      );
+      final darkBase = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF2563EB),
+        brightness: Brightness.dark,
+      );
+      expect(BlueSkins.all.length, BlueSkinId.values.length);
+      expect(BlueSkins.all.length, 24);
+      final ids = <BlueSkinId>{};
+      final names = <String>{};
+      for (final s in BlueSkins.all) {
+        expect(ids.add(s.id), isTrue, reason: 'duplicate id ${s.id}');
+        expect(names.add(s.name), isTrue, reason: 'duplicate name ${s.name}');
+        for (final base in <ColorScheme>[lightBase, darkBase]) {
+          final scheme = s.schemeFor(base);
+          if (s.fixedBrightness) expect(scheme.brightness, s.brightness);
+          final bgLum = scheme.surface.withValues(alpha: 1).computeLuminance();
+          final fgLum = scheme.onSurface.computeLuminance();
+          final ratio =
+              (math.max(fgLum, bgLum) + 0.05) / (math.min(fgLum, bgLum) + 0.05);
+          expect(
+            ratio,
+            greaterThanOrEqualTo(4.5),
+            reason: '${s.id} (${scheme.brightness}) lacks WCAG AA contrast',
+          );
+        }
+        expect(s.r(28), greaterThanOrEqualTo(0));
+        expect(s.ms(220).inMilliseconds, greaterThanOrEqualTo(0));
+        expect(BlueSkins.of(s.id.name).id, s.id);
+      }
+      expect(BlueSkins.of('missing').id, BlueSkinId.aurora);
+    },
+  );
 
-  test('controller restores, selects and toggles ambient', () {
+  test('controller restores, selects and toggles ambient across new skins', () {
     final c = BlueSkinController.instance;
-    c.restore('win98', false);
-    expect(c.skin.id, BlueSkinId.win98);
+    c.restore('win95', false);
+    expect(c.skin.id, BlueSkinId.win95);
     expect(c.ambient, isFalse);
-    c.select(BlueSkinId.cyberpunk);
+    c.select(BlueSkinId.sakura);
     c.setAmbient(true);
-    expect(c.skin.id, BlueSkinId.cyberpunk);
+    expect(c.skin.id, BlueSkinId.sakura);
     expect(c.ambient, isTrue);
+    c.restore('eink', false);
+    expect(c.skin.id, BlueSkinId.eink);
     c.restore(null, null);
     expect(c.skin.id, BlueSkinId.aurora);
   });
