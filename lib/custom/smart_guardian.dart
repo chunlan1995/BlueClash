@@ -727,18 +727,22 @@ class GuardianNotifier extends Notifier<GuardianState> {
       final id = target.exePath.isNotEmpty
           ? 'dir:${target.exePath.toLowerCase()}'
           : 'exe:${target.exe.toLowerCase()}';
-      final directRule = (
-        id: id,
-        label: target.exe,
-        exe: _B.isSharedCliRuntime(target.exe) ? '' : target.exe,
-        dir: target.dir,
-        pkg: '',
-        exit: 'DIRECT',
-      );
-      _B.appRules = <AppRuleEntry>[
-        directRule,
-        ..._B.appRules.where((w) => w.id != id),
-      ];
+      final pinExe = _B.isSharedCliRuntime(target.exe) ? '' : target.exe;
+      final pinDir = target.dir.isNotEmpty ? target.dir : target.exePath;
+      if (pinExe.isNotEmpty || pinDir.isNotEmpty) {
+        final directRule = (
+          id: id,
+          label: target.exe,
+          exe: pinExe,
+          dir: pinDir,
+          pkg: '',
+          exit: 'DIRECT',
+        );
+        _B.appRules = <AppRuleEntry>[
+          directRule,
+          ..._B.appRules.where((w) => w.id != id),
+        ];
+      }
     }
     _emit();
     await _B.requestApplyProfile(ref, onStatusChanged: _emit);
@@ -1584,9 +1588,7 @@ class GuardianNotifier extends Notifier<GuardianState> {
   }
 
   Future<void> reloadAfterRestore() async {
-    _hlSn
-      ..clear()
-      ..addAll(<String>[for (final v in _B.vendors) ...v.hIps]);
+    _rsHl();
     _ec.clear();
     _er.clear();
     await _rcGs();
@@ -2089,8 +2091,15 @@ class GuardianNotifier extends Notifier<GuardianState> {
         else
           v,
     ];
+    _rsHl();
     _emit();
     await _B.requestApplyProfile(ref, onStatusChanged: _emit);
+  }
+
+  void _rsHl() {
+    _hlSn
+      ..clear()
+      ..addAll(<String>[for (final v in _B.vendors) ...v.hIps]);
   }
 
   Future<void> ldApps() async {
@@ -2367,6 +2376,7 @@ class GuardianNotifier extends Notifier<GuardianState> {
         .toList();
     _B.expV.remove(id);
     _B.vendors = _B.vendors.where((v) => v.id != id).toList();
+    _rsHl();
     _emit();
     await _B.requestApplyProfile(ref, onStatusChanged: _emit);
     if (_B.isRunning(ref)) {

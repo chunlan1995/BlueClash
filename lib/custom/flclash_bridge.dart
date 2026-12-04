@@ -818,6 +818,12 @@ class _BcQr {
     return rem;
   }
 
+  static bool fits(String text) {
+    final sp = _vL.last;
+    final capCw = sp.$2 * sp.$3 + sp.$4 * sp.$5;
+    return 20 + utf8.encode(text).length * 8 <= capCw * 8;
+  }
+
   static List<List<bool>> encode(String text) {
     _init();
     final raw = utf8.encode(text);
@@ -1293,7 +1299,7 @@ class FlClashBridge {
               !isManagedGroup(nm) &&
               !isInfoNode(nm)) {
             validCnt++;
-            final rc0 = resolveReg(nm, sv, resolvedNodeIpCache[nm] ?? '').$1;
+            final rc0 = _regOfRaw(rp, nm, sv);
             regCnts[rc0] = (regCnts[rc0] ?? 0) + 1;
           }
         }
@@ -1416,6 +1422,12 @@ class FlClashBridge {
         for (final l in lines)
           if (!l.isShareLink) l,
       ];
+      final badUrl = urlLinks
+          .where((u) => !u.startsWith('http://') && !u.startsWith('https://'))
+          .firstOrNull;
+      if (badUrl != null) {
+        return (ok: false, msg: '链接格式无效：$badUrl', nodes: 0);
+      }
       var addedCnt = 0, lastId = 0;
       if (shareLinks.isNotEmpty) {
         final decoded = await core.decodeShareLinks(shareLinks);
@@ -1447,8 +1459,6 @@ class FlClashBridge {
       }
       for (var idx = 0; idx < urlLinks.length; idx++) {
         final u = urlLinks[idx];
-        if (!u.startsWith('http://') && !u.startsWith('https://'))
-          return (ok: false, msg: '链接格式无效：$u', nodes: 0);
         final effLbl = label.trim().isNotEmpty
             ? (urlLinks.length > 1
                   ? '${label.trim()} #${idx + 1}'
@@ -1985,8 +1995,7 @@ class FlClashBridge {
       final h = await appPath.homeDirPath;
       final pf = File('$h/profiles/$id.yaml');
       if (await pf.exists()) {
-        final txt = await pf.readAsString();
-        return txt.length > 120000 ? txt.substring(0, 120000) : txt;
+        return await pf.readAsString();
       }
     } catch (_) {}
     return '';
@@ -2853,6 +2862,7 @@ class FlClashBridge {
     Iterable<String> rawIps, {
     int proxyPort = 0,
     bool force = false,
+    int limit = 40,
   }) async {
     final todo = <String>[];
     for (final ip in rawIps) {
@@ -2875,7 +2885,7 @@ class FlClashBridge {
       ..connectionTimeout = const Duration(milliseconds: 2200)
       ..findProxy = (_) => pMode;
     try {
-      for (final ip in rem.take(40)) {
+      for (final ip in rem.take(limit)) {
         try {
           final req = await hc
               .getUrl(Uri.https('api.country.is', '/$ip'))
@@ -3112,16 +3122,28 @@ class FlClashBridge {
       await Future.wait(<Future<void>>[for (var k = 0; k < 4; k++) worker(k)]);
       if (hitIps.isNotEmpty) {
         final uniq = hitIps.values.toSet();
-        await fetchOnlineGeoBatch(uniq, proxyPort: mp, force: true);
+        await fetchOnlineGeoBatch(uniq, proxyPort: mp, force: true, limit: 200);
         await scanGeoDatBatch(uniq);
         hitIps.forEach((nm, exIp) {
           var cc = ipGeoCache[exIp] ?? '';
-          if (cc.isEmpty || cc == 'ANYCAST') cc = lookupIpSync(exIp);
+          if (cc.isEmpty || cc == 'ANYCAST') {
+            final a = InternetAddress.tryParse(exIp), mm = _mmdb;
+            final local = a != null && mm != null && !_isPrivOrCf(a)
+                ? mm.lookupRaw(a.rawAddress)
+                : '';
+            cc = local.isNotEmpty ? local : lookupIpSync(exIp);
+          }
           if (cc.length == 2 && cc != 'CN' && cc != 'ANYCAST') {
             final val = '$exIp|$cc';
-            nodeExitCache[nm] = val;
+            nodeExitCache
+              ..remove(nm)
+              ..[nm] = val;
             final fp = proxyFpByName[nm];
-            if (fp != null && fp.isNotEmpty) whoamiFpCache[fp] = val;
+            if (fp != null && fp.isNotEmpty) {
+              whoamiFpCache
+                ..remove(fp)
+                ..[fp] = val;
+            }
             updated++;
           }
         });
@@ -3145,6 +3167,8 @@ class FlClashBridge {
             resolveReg(p.$1, p.$2, resolvedNodeIpCache[p.$1] ?? '').$1,
         ]);
       await savePrefs();
+      _lastDiskSig = '';
+      await refreshAllSubDiskStats(ref, force: true);
       await requestApplyProfile(ref, onStatusChanged: onProgress);
       return updated;
     } finally {
@@ -3152,6 +3176,12 @@ class FlClashBridge {
       onProgress?.call();
     }
   }
+
+  static Map<String, String> _newestOf(Map<String, String> m, int n) =>
+      <String, String>{
+        for (final e in m.entries.skip(m.length > n ? m.length - n : 0))
+          e.key: e.value,
+      };
 
   static String _flagOfIso(String cc) =>
       (cc.length == 2 && RegExp(r'^[A-Z]{2}$').hasMatch(cc))
@@ -3301,6 +3331,15 @@ class FlClashBridge {
     return v;
   }
 
+  static String _regOfRaw(Map p, String nm, String sv, [String? fp]) {
+    final ex = whoamiFpCache[fp ?? _proxyFp(p)];
+    if (ex != null && ex.contains('|')) {
+      final cc = ex.split('|').last.trim().toUpperCase();
+      if (cc.length == 2 && cc != 'CN' && cc != 'ANYCAST') return _byIso(cc).$1;
+    }
+    return resolveReg(nm, sv, resolvedNodeIpCache[nm] ?? '').$1;
+  }
+
   static String _proxyFp(Map p) {
     String g(String k) => '${p[k] ?? ''}'.trim();
     final ws = p['ws-opts'] is Map ? p['ws-opts'] as Map : const {},
@@ -3325,7 +3364,7 @@ class FlClashBridge {
     ].join('|');
   }
 
-  static Map<String, dynamic>? _uriToProxy(String line) {
+  static Map<String, dynamic>? uriToProxy(String line) {
     final l = line.trim();
     const sep =
         ':'
@@ -3400,14 +3439,15 @@ class FlClashBridge {
       try {
         nm = Uri.decodeComponent(nm);
       } catch (_) {}
-      final u = Uri.parse(mainPart);
+      final legacySs = sch == 'ss' && !mainPart.contains('@');
+      final u = legacySs ? Uri() : Uri.parse(mainPart);
       var sv = u.host.trim();
-      final pt = u.port;
+      var pt = legacySs ? 0 : u.port;
       var ui = u.userInfo;
       try {
         ui = Uri.decodeComponent(ui);
       } catch (_) {}
-      if ((sch == 'ss') && sv.isEmpty) {
+      if (legacySs) {
         final dec = utf8.decode(
           base64.decode(
             base64.normalize(mainPart.substring(idx + 3).split('?').first),
@@ -3417,8 +3457,12 @@ class FlClashBridge {
         final at = dec.lastIndexOf('@');
         if (at > 0) {
           ui = dec.substring(0, at);
-          final hp = dec.substring(at + 1).split(':');
-          sv = hp.first;
+          final hp = dec.substring(at + 1).trim();
+          final cp = hp.lastIndexOf(':');
+          if (cp > 0) {
+            sv = hp.substring(0, cp).replaceAll(RegExp(r'^\[|\]$'), '');
+            pt = int.tryParse(hp.substring(cp + 1).split('/').first) ?? 0;
+          }
         }
       }
       if (sv.isEmpty || pt <= 0) return null;
@@ -3556,7 +3600,7 @@ class FlClashBridge {
     var gCnt = 0, rCnt = 0;
     void parseLines(String s) {
       for (final ln in const LineSplitter().convert(s)) {
-        final m = _uriToProxy(ln);
+        final m = uriToProxy(ln);
         if (m != null) pxOut.add(m);
       }
     }
@@ -3713,9 +3757,9 @@ class FlClashBridge {
               isInfoNode(nm))
             continue;
           validSubCnt++;
-          final rc0 = resolveReg(nm, sv, resolvedNodeIpCache[nm] ?? '').$1;
-          regCnts[rc0] = (regCnts[rc0] ?? 0) + 1;
           final fp = _proxyFp(rawP);
+          final rc0 = _regOfRaw(rawP, nm, sv, fp);
+          regCnts[rc0] = (regCnts[rc0] ?? 0) + 1;
           if (!isPrim && seenFps.contains(fp)) {
             if (countrySubPref[rc0] == pid) {
               fpSubId[fp] = pid;
@@ -3789,6 +3833,7 @@ class FlClashBridge {
       }
       return true;
     } catch (_) {
+      _lastDiskSig = '';
       return false;
     }
   }
@@ -5188,7 +5233,7 @@ class FlClashBridge {
               }
             }
           }
-          companions = loadedCompanions;
+          if (m['companions'] is List) companions = loadedCompanions;
           final loadedBrowsers = <BrowserEnvSpec>[];
           final bMap = m['browserEnvs'] is Map
               ? m['browserEnvs'] as Map
@@ -5420,29 +5465,6 @@ class FlClashBridge {
               ];
             }
           }
-          vendors = <VendorSpec>[
-            for (final v in vendors)
-              if (v.id.startsWith('custom_'))
-                (
-                  id: v.id,
-                  badge: v.badge,
-                  colVal: v.colVal,
-                  name: v.name,
-                  enabled: false,
-                  defEx: v.defEx,
-                  procs: v.procs,
-                  procRx: v.procRx,
-                  pkgs: v.pkgs,
-                  pathRx: v.pathRx,
-                  learnedDirs: v.learnedDirs,
-                  customApps: const <VendorAppItem>[],
-                  cidrs: v.cidrs,
-                  hIps: v.hIps,
-                  subs: v.subs,
-                )
-              else
-                v,
-          ];
           autoCompanion = true;
           if (m['countryExtraRoutes'] is Map) {
             countryExtraRoutes = <String, List<String>>{};
@@ -5752,15 +5774,9 @@ class FlClashBridge {
           'autoWhoamiDaily': autoWhoamiDaily,
           'lastWhoamiDate': lastWhoamiDate,
           'lastWhoamiAt': lastWhoamiAt,
-          'ipGeoCache': <String, String>{
-            for (final e in ipGeoCache.entries.take(3000)) e.key: e.value,
-          },
-          'nodeExitCache': <String, String>{
-            for (final e in nodeExitCache.entries.take(5000)) e.key: e.value,
-          },
-          'whoamiFpCache': <String, String>{
-            for (final e in whoamiFpCache.entries.take(5000)) e.key: e.value,
-          },
+          'ipGeoCache': _newestOf(ipGeoCache, 3000),
+          'nodeExitCache': _newestOf(nodeExitCache, 5000),
+          'whoamiFpCache': _newestOf(whoamiFpCache, 5000),
         }),
       );
     } catch (_) {}
@@ -7366,6 +7382,7 @@ class FlClashBridge {
       _blConnPrev.clear();
       _blLastRateTs = null;
       liveHostItems = const <LiveHostItem>[];
+      _idleBlRuntimeMeta(const <String>{});
       return;
     }
     try {
@@ -7440,6 +7457,7 @@ class FlClashBridge {
         );
       }
       _blConnPrev.removeWhere((id, _) => !seenIds.contains(id));
+      _idleBlRuntimeMeta(agg.keys.toSet());
       for (final e in agg.entries) {
         final bps = ((e.value.du + e.value.dd) * scale).round();
         blRuntimeMeta[e.key] = (
@@ -7458,9 +7476,21 @@ class FlClashBridge {
             downBps: (e.value.dd * scale).round(),
           ),
       ]..sort((a, b) => (b.upBps + b.downBps).compareTo(a.upBps + a.downBps));
-      liveHostItems = items.take(24).toList();
       liveHostItems = items.take(20).toList();
     } catch (_) {}
+  }
+
+  static void _idleBlRuntimeMeta(Set<String> live) {
+    for (final k in blRuntimeMeta.keys.toList()) {
+      final v = blRuntimeMeta[k]!;
+      if (v.liveBps != 0 && !live.contains(k)) {
+        blRuntimeMeta[k] = (
+          country: v.country,
+          viaProxy: v.viaProxy,
+          liveBps: 0,
+        );
+      }
+    }
   }
 
   static DateTime? _lastDesktopScanAt;
@@ -7979,8 +8009,8 @@ class FlClashBridge {
     'disabledSubIds',
     'knownSubs',
     'autoWhoamiDaily',
-    'lastWhoamiDate',
-    'lastWhoamiAt',
+    'uiSkin',
+    'uiAmbient',
   };
 
   static List<int> decodeGzipBounded(
@@ -8095,6 +8125,8 @@ class FlClashBridge {
     ];
     return (slimPayload: slimPayload, slices: slices);
   }
+
+  static bool qrFits(String data) => _BcQr.fits(data);
 
   static List<List<bool>> encodeQrMatrix(String data) {
     final cached = _qrMatrixCache[data];
