@@ -171,6 +171,11 @@ List<String> _cfgRegs(GuardianState st, [String cur = '']) {
   for (final w in st.appRules) {
     if (_FB.isValidRegCode(w.exit) && !out.contains(w.exit)) out.add(w.exit);
   }
+  for (final e in _FB.countryExtraRoutes.entries) {
+    for (final k in <String>[e.key, ...e.value]) {
+      if (_FB.isValidRegCode(k) && !out.contains(k)) out.add(k);
+    }
+  }
   if (_FB.isValidRegCode(cur) && !out.contains(cur)) out.add(cur);
   return out;
 }
@@ -1542,6 +1547,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   bool _subSaving = false;
   bool _subConfirmDel = false;
   bool _subYamlDirty = false;
+  bool _subYamlTrunc = false;
   String _subErr = '';
   bool _syncingAll = false;
   String _startStage = '';
@@ -1666,15 +1672,22 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
         _qrErr = '';
         _qrBusy = true;
         _qrOpen = true;
+        _qrSlimStr = '';
+        _qrSlices = const <String>[];
       });
       final bundle = await _FB.buildQrBackupBundle(_gRef);
       if (!mounted || !_qrOpen) return;
+      final slimFits = _FB.qrFits(bundle.slimPayload);
       _upd(() {
         _qrSlimStr = bundle.slimPayload;
         _qrSlices = bundle.slices;
         _qrSliceIdx = 0;
         _qrBusy = false;
+        if (!slimFits && bundle.slices.isNotEmpty) _qrGran = 'sliced';
       });
+      if (!slimFits) {
+        _showBottomToast('配置较大，单张二维码放不下，已切换为分片轮播', 'info');
+      }
       _qrTimer?.cancel();
       _qrTimer = Timer.periodic(const Duration(milliseconds: 1800), (_) {
         if (!mounted ||
@@ -1744,9 +1757,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     if (!mounted) return;
     final sorted = List<BridgeConn>.from(ls)
       ..sort((a, b) => (b.up + b.down).compareTo(a.up + a.down));
-    _upd(
-      () => _liveConns = sorted.length > 150 ? sorted.sublist(0, 150) : sorted,
-    );
+    _upd(() => _liveConns = sorted);
   }
 
   Set<KeyboardModifier> _heldHkModifiers({PhysicalKeyboardKey? except}) {
@@ -1955,7 +1966,11 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             .read(guardianProvider.notifier)
             .togRun(true)
             .timeout(const Duration(seconds: 6), onTimeout: () {});
-        _showBottomToast('代理已停止', 'info');
+        if (mounted && _FB.isRunning(_gRef)) {
+          _showBottomToast('停止超时，代理仍在运行，请稍后重试', 'warn');
+        } else {
+          _showBottomToast('代理已停止', 'info');
+        }
       } finally {
         if (mounted) {
           setState(() {
@@ -1967,8 +1982,14 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
       return;
     }
     if (_FB.cfgProxyNodes.isEmpty) {
-      await _FB.refreshAllSubDiskStats(_gRef);
-      await _FB.syncProfileNodesFromDisk(_gRef, force: true);
+      _busy = true;
+      try {
+        await _FB.refreshAllSubDiskStats(_gRef);
+        await _FB.syncProfileNodesFromDisk(_gRef, force: true);
+      } finally {
+        _busy = false;
+      }
+      if (!mounted) return;
     }
     if (_FB.cfgProxyNodes.isEmpty) {
       _showBottomToast('请先导入或启用订阅', 'warn');
@@ -2020,22 +2041,29 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
       _subSaving = false;
       _subConfirmDel = false;
       _subYamlDirty = false;
+      _subYamlTrunc = false;
       _subErr = '';
       _subOpen = true;
     });
     final y = await _FB.readSubYaml(s.id);
     if (mounted && _subOpen && _subId == s.id) {
-      _subYamlCtrl.text = y;
-      _upd(() {});
+      final trunc = y.length > 120000;
+      _subYamlCtrl.text = trunc ? y.substring(0, 120000) : y;
+      _upd(() {
+        _subYamlTrunc = trunc;
+        _subYamlDirty = false;
+      });
     }
   }
 
   Future<void> _doSyncOne(int id) async {
     _showBottomToast('正在同步订阅...', 'info');
-    final r = await _FB.syncOneSubWithReport(_gRef, id);
-    await ref.read(guardianProvider.notifier).syncAndApplyNow(force: false);
-    if (_FB.isRunning(_gRef)) {
-      unawaited(ref.read(guardianProvider.notifier).chkNow());
+    final ntf = ref.read(guardianProvider.notifier);
+    final gRef = ntf.gRef;
+    final r = await _FB.syncOneSubWithReport(gRef, id);
+    await ntf.syncAndApplyNow(force: false);
+    if (_FB.isRunning(gRef)) {
+      unawaited(ntf.chkNow());
     }
     if (mounted) {
       _setRcpt(r.ok ? 'success' : 'warn', r.title, r.detail, r.retryId);
@@ -2046,11 +2074,13 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     if (_syncingAll) return;
     _upd(() => _syncingAll = true);
     _showBottomToast('正在更新全部订阅...', 'info');
+    final ntf = ref.read(guardianProvider.notifier);
+    final gRef = ntf.gRef;
     try {
-      final r = await _FB.syncAllSubsWithReport(_gRef);
-      await ref.read(guardianProvider.notifier).syncAndApplyNow(force: false);
-      if (_FB.isRunning(_gRef)) {
-        unawaited(ref.read(guardianProvider.notifier).chkNow());
+      final r = await _FB.syncAllSubsWithReport(gRef);
+      await ntf.syncAndApplyNow(force: false);
+      if (_FB.isRunning(gRef)) {
+        unawaited(ntf.chkNow());
       }
       if (mounted) {
         _setRcpt(r.ok ? 'success' : 'warn', r.title, r.detail, r.retryId);
@@ -2095,16 +2125,18 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
         autoUpdate: _subAuto,
         autoMin: iv,
         extendKind: _subExt,
-        yamlContent: _subYamlDirty ? _subYamlCtrl.text : null,
+        yamlContent: _subYamlDirty && !_subYamlTrunc ? _subYamlCtrl.text : null,
         syncNow: syncNow,
       );
       if (!r.ok && _subYamlDirty && r.retryId == 0) {
         if (mounted) _upd(() => _subErr = r.detail);
         return;
       }
-      await ref.read(guardianProvider.notifier).syncAndApplyNow(force: false);
-      if (_FB.isRunning(_gRef)) {
-        unawaited(ref.read(guardianProvider.notifier).chkNow());
+      if (!mounted) return;
+      final ntf = ref.read(guardianProvider.notifier);
+      await ntf.syncAndApplyNow(force: false);
+      if (_FB.isRunning(ntf.gRef)) {
+        unawaited(ntf.chkNow());
       }
       if (mounted) {
         _upd(() => _subOpen = false);
@@ -3152,8 +3184,9 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
         padding: _ehv(13, 0),
       );
     } else if (_bTab == 3) {
-      final enV = st.vendors.where((v) => v.enabled).length;
-      trailing = _badge(c, '已启用 $enV/${st.vendors.length}', _cB, dot: true);
+      final aiV = _aiVendors(st);
+      final enV = aiV.where((v) => v.enabled).length;
+      trailing = _badge(c, '已启用 $enV/${aiV.length}', _cB, dot: true);
     } else if (_bTab == 4) {
       final enB = st.browserEnvs.where((b) => b.enabled).length;
       trailing = _badge(c, '已锁定 $enB 项', _cD, dot: enB > 0);

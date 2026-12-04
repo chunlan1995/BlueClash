@@ -685,7 +685,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
     final isDirect = st.fbDir;
     final gridRows = <Widget>[];
     if (!isDirect && st.regs.isNotEmpty) {
-      final items = st.regs.take(12).toList();
+      final items = st.regs;
       for (var i = 0; i < items.length; i += 3) {
         final chunk = items.skip(i).take(3).toList();
         gridRows.add(
@@ -2954,7 +2954,9 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                         mainAxisAlignment: _mSB,
                                         children: <Widget>[
                                           Text('YAML 源码', style: _sC1(c)),
-                                          if (_subYamlDirty)
+                                          if (_subYamlTrunc)
+                                            _badge(c, '文件过大 · 仅预览', _cW)
+                                          else if (_subYamlDirty)
                                             _badge(c, '已修改', _cW),
                                         ],
                                       ),
@@ -2966,6 +2968,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                             key: ValueKey<Object>(_subYamlCtrl),
                                             controller: _subYamlCtrl,
                                             focusNode: _subYamlFocus,
+                                            readOnly: _subYamlTrunc,
                                             maxLines: 8,
                                             minLines: 5,
                                             autocorrect: false,
@@ -3098,7 +3101,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
       if (!usedList.any((x) => x.code == b.code)) usedList.add(b);
     }
     final q = _cQ.trim().toLowerCase();
-    final sourceList = _cShowAll ? buckets : usedList;
+    final sourceList = (_cShowAll || q.isNotEmpty) ? buckets : usedList;
     final visible = sourceList.where((b) {
       if (q.isEmpty) return true;
       final apps = appsByCountry[b.code] ?? const <AppRuleEntry>[];
@@ -3863,6 +3866,9 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
     final ntf = ref.read(guardianProvider.notifier);
     final activeList = st.browserEnvs.where((b) => b.enabled).toList();
     final regCodes = _cfgRegs(st);
+    final nbEx = regCodes.isEmpty || regCodes.contains(_newBrowserExit)
+        ? _newBrowserExit
+        : regCodes.first;
     Widget browserCard(BrowserEnvSpec b) {
       final accent = Color(b.colVal);
       return DecoratedBox(
@@ -4008,7 +4014,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                             child: _exPill(
                               c,
                               st,
-                              _newBrowserExit,
+                              nbEx,
                               regCodes,
                               (rc) => _upd(() => _newBrowserExit = rc),
                               active: true,
@@ -4030,10 +4036,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                         _bAddOpen = false;
                                       });
                                       unawaited(
-                                        ntf.addCustomBrowserEnv(
-                                          raw,
-                                          _newBrowserExit,
-                                        ),
+                                        ntf.addCustomBrowserEnv(raw, nbEx),
                                       );
                                     },
                               solid: _bIn.trim().isNotEmpty,
@@ -4395,6 +4398,12 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                     ),
                                   ),
                                 ),
+                              ),
+                            if (p.conns.length > 25)
+                              _txt(
+                                c,
+                                '还有 ${p.conns.length - 25} 条连接未显示',
+                                cap: true,
                               ),
                           ],
                         ),
@@ -5061,6 +5070,9 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
       if (_blNewUpKbps == 0 && _blNewDnKbps == 0) hasFullBlock = true;
       if (idx >= 0) {
         final old = nextList[idx];
+        if (old.enabled && old.upLimitKbps == 0 && old.downLimitKbps == 0) {
+          hasFullBlock = true;
+        }
         final item = (
           id: old.id,
           target: disp,
@@ -5133,8 +5145,10 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
       (x) => x.target.replaceFirst(RegExp(r'^\*\.'), '').toLowerCase() == bare,
     );
     late BlacklistRule targetRule;
+    var wasFull = false;
     if (idx >= 0) {
       final old = nextList[idx];
+      wasFull = old.enabled && old.upLimitKbps == 0 && old.downLimitKbps == 0;
       targetRule = (
         id: old.id,
         target: old.target,
@@ -5170,7 +5184,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
     _upd(() {});
     await _FB.commitBlacklistChange(
       _gRef,
-      reloadRules: upK == 0 && dnK == 0,
+      reloadRules: wasFull || (upK == 0 && dnK == 0),
       killTarget: targetRule,
     );
     final mLbl = mode == 'both' ? '双向拉黑' : (mode == 'up' ? '仅禁上传' : '仅禁下载');
@@ -5352,9 +5366,10 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
     final blCountryOpts = <String>{
       for (final r in rules) _FB.blRuleMetaOf(r).country,
       for (final h in _FB.liveHostItems) _FB.liveHostMetaOf(h.host).country,
-      ..._cfgRegs(st).take(5),
+      if (_blCountryFilter != 'ALL') _blCountryFilter,
     }..remove('DIRECT');
     final filteredLiveHosts = _FB.liveHostItems.where((it) {
+      if (_blCollapseRules) return true;
       final meta = _FB.liveHostMetaOf(it.host);
       if (_blFilter == 'domain' && it.kind != 'DOM') return false;
       if (_blFilter == 'ip' && it.kind != 'IP') return false;
@@ -5669,7 +5684,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                             for (final (ck, clbl) in <(String, String)>[
                               ('ALL', '全地区'),
                               ('DIRECT', '直连'),
-                              for (final cc in blCountryOpts.take(6)) (cc, cc),
+                              for (final cc in blCountryOpts) (cc, cc),
                             ])
                               _pBtn(
                                 c,
@@ -5712,7 +5727,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                         ),
                       ],
                     ),
-                    if (rules.isNotEmpty)
+                    if (rules.isNotEmpty || _blQ.isNotEmpty)
                       _inp(
                         c,
                         _blSearchCtrl,
@@ -5801,7 +5816,14 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                   emphasized: true,
                                 ),
                               ),
-                              _badge(c, '${_FB.liveHostItems.length} 项', _cD),
+                              _badge(
+                                c,
+                                filteredLiveHosts.length ==
+                                        _FB.liveHostItems.length
+                                    ? '${_FB.liveHostItems.length} 项'
+                                    : '${filteredLiveHosts.length}/${_FB.liveHostItems.length} 项',
+                                _cD,
+                              ),
                             ],
                           ),
                         ),
@@ -5858,11 +5880,24 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                           ),
                         ),
                       )
+                    else if (filteredLiveHosts.isEmpty)
+                      DecoratedBox(
+                        decoration: _blockDeco(c, r: 18),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 18,
+                          ),
+                          child: Center(
+                            child: _txt(c, '没有符合当前筛选条件的活跃连接', cap: true),
+                          ),
+                        ),
+                      )
                     else
                       Column(
                         spacing: 8,
                         children: <Widget>[
-                          for (final item in filteredLiveHosts.take(12))
+                          for (final item in filteredLiveHosts)
                             _buildLiveHostQuickCard(c, item),
                         ],
                       ),
@@ -5881,6 +5916,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
     final exp = _blExpandedIds.contains(r.id);
     final activeRow = _FB.blacklistMasterEnabled && r.enabled;
     final modeBoth = r.upLimitKbps == 0 && r.downLimitKbps == 0;
+    final wasFull = r.enabled && modeBoth;
     final modeUpOnly = r.upLimitKbps == 0 && r.downLimitKbps < 0;
     final modeDnOnly = r.upLimitKbps < 0 && r.downLimitKbps == 0;
 
@@ -6172,7 +6208,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                     ),
                                     toast:
                                         '${r.target} 上传设为 ${_fmtBlLimit(kb)}',
-                                    reload: modeBoth != nextBoth,
+                                    reload: wasFull != nextBoth,
                                     kill: nextBoth,
                                   ),
                                 );
@@ -6249,7 +6285,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                     ),
                                     toast:
                                         '${r.target} 下载设为 ${_fmtBlLimit(kb)}',
-                                    reload: modeBoth != nextBoth,
+                                    reload: wasFull != nextBoth,
                                     kill: nextBoth,
                                   ),
                                 );
@@ -6992,11 +7028,19 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                   ? null
                                   : () async {
                                       _upd(() => _delSubBusy = true);
-                                      await _FB.deleteSubById(_gRef, subId);
+                                      try {
+                                        await _FB.deleteSubById(_gRef, subId);
+                                      } catch (e) {
+                                        if (!mounted) return;
+                                        _upd(() => _delSubBusy = false);
+                                        _showBottomToast('删除订阅失败：$e', 'error');
+                                        return;
+                                      }
                                       if (!mounted) return;
                                       _expandedSubIds.remove(subId);
-                                      if (_bindPopSubId == subId)
+                                      if (_bindPopSubId == subId) {
                                         _bindPopSubId = 0;
+                                      }
                                       _upd(() {
                                         _delSubBusy = false;
                                         _delSubId = 0;
@@ -8326,6 +8370,12 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                           ),
                         );
                       }(),
+                    if (filtered.length > 100)
+                      _txt(
+                        c,
+                        '仅显示流量最高的 100 条，共 ${filtered.length} 条，可搜索定位其余连接',
+                        cap: true,
+                      ),
                   ],
                 ),
             ],
