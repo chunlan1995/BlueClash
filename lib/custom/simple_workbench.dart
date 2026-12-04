@@ -751,6 +751,14 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
     final dk = context.colorScheme.brightness == Brightness.dark;
     final wink = _skWaveInk(widget.isUpload, dk);
     final accent = wink.line;
+    final badgeCol = wink.badge ?? accent;
+    final rateCol = wink.fg ?? context.colorScheme.onSurface;
+    final unitCol = wink.fg != null
+        ? wink.fg!.withValues(alpha: 0.82)
+        : context.colorScheme.onSurfaceVariant;
+    final rateShadow = wink.bg != null
+        ? const <Shadow>[Shadow(color: Color(0xD9000000), blurRadius: 3)]
+        : null;
     final skin = _sk;
     final ins = _skRetro || skin.edge == SkinEdge.bevel ? 3.0 : 1.0;
     final label = widget.isUpload ? '上传' : '下载';
@@ -765,7 +773,7 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
               22,
               role: SkinRole.block,
               border: hasFlow
-                  ? accent.withValues(alpha: dk ? 0.26 : 0.20)
+                  ? badgeCol.withValues(alpha: dk ? 0.26 : 0.20)
                   : (skin.isDefault
                         ? context.colorScheme.onSurface.withValues(
                             alpha: dk ? 0.065 : 0.045,
@@ -832,7 +840,9 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
                         children: <Widget>[
                           DecoratedBox(
                             decoration: ShapeDecoration(
-                              color: accent.withValues(alpha: dk ? 0.16 : 0.10),
+                              color: badgeCol.withValues(
+                                alpha: dk ? 0.16 : 0.12,
+                              ),
                               shape: _skShape(99),
                             ),
                             child: Padding(
@@ -844,12 +854,12 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
                                 mainAxisSize: MainAxisSize.min,
                                 spacing: 3.5,
                                 children: <Widget>[
-                                  GlyphIcon(glyph, size: 12.5, color: accent),
+                                  GlyphIcon(glyph, size: 12.5, color: badgeCol),
                                   Text(
                                     label,
                                     style: AppTextStyle.caption2
                                         .of(context, emphasized: true)
-                                        .copyWith(color: accent),
+                                        .copyWith(color: badgeCol),
                                   ),
                                 ],
                               ),
@@ -888,7 +898,8 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
                                   style: AppTextStyle.title3
                                       .of(context, emphasized: true)
                                       .copyWith(
-                                        color: context.colorScheme.onSurface,
+                                        color: rateCol,
+                                        shadows: rateShadow,
                                         fontFeatures: const <FontFeature>[
                                           FontFeature.tabularFigures(),
                                         ],
@@ -899,9 +910,8 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
                                   style: AppTextStyle.caption1
                                       .of(context, emphasized: true)
                                       .copyWith(
-                                        color: context
-                                            .colorScheme
-                                            .onSurfaceVariant,
+                                        color: unitCol,
+                                        shadows: rateShadow,
                                       ),
                                 ),
                               ],
@@ -1850,6 +1860,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   @override
   void initState() {
     super.initState();
+    BlueSkinController.instance.setWindowTitle(_kTabTitles[_bTab]);
     _FB.onBottomToast = _showBottomToast;
     _FB.onExternalQrBackup = _onExternalQrPayload;
     if (_FB.pendingExternalQr.isNotEmpty) {
@@ -2017,7 +2028,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     }
     if (!_FB.hasStartableNodes) {
       _showBottomToast('请先导入或启用订阅', 'warn');
-      _upd(() => _bTab = 1);
+      _selectTab(1);
       return;
     }
     setState(() {
@@ -3123,6 +3134,17 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     return sum;
   }
 
+  static const List<String> _kTabTitles = <String>[
+    'BlueClash',
+    '订阅管理',
+    '国家白名单',
+    'AI 厂商',
+    '浏览器环境',
+    '活跃应用',
+    '全局黑名单',
+    '系统设置',
+  ];
+
   void _selectTab(int index) {
     if (index == _bTab) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -3132,6 +3154,9 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
       _addRouteFor = '';
       _bindPopSubId = 0;
     });
+    if (index >= 0 && index < _kTabTitles.length) {
+      BlueSkinController.instance.setWindowTitle(_kTabTitles[index]);
+    }
     if (index == 6) {
       unawaited(
         _FB.refreshLiveHostsAndBlStats(_gRef).then((_) {
@@ -3462,6 +3487,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                 if (added != null) {
                   _prevTab = _bTab;
                   _bTab = 1;
+                  BlueSkinController.instance.setWindowTitle(_kTabTitles[1]);
                   _showBottomToast('已导入「${added.label}」', 'success');
                 }
               } else {
@@ -3485,16 +3511,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
           });
         }
       }
-      const titles = <String>[
-        'BlueClash',
-        '订阅管理',
-        '国家白名单',
-        'AI 厂商',
-        '浏览器环境',
-        '活跃应用',
-        '全局黑名单',
-        '系统设置',
-      ];
+      const titles = _kTabTitles;
       return Surface(
         color: SurfaceLevel.page.colorOf(cs),
         child: DefaultTextStyle.merge(
@@ -3672,6 +3689,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                                   skin: skin,
                                   title: titles[_bTab],
                                   wide: isDesktop,
+                                  headless: _kDesktop,
                                   child: column,
                                 );
                               },

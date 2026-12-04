@@ -319,7 +319,13 @@ Gradient? _skBtnGrad() => switch (_sk.id) {
   _ => null,
 };
 
-typedef _WaveInk = ({Color line, Color? bg, Color? grid});
+typedef _WaveInk = ({
+  Color line,
+  Color? badge,
+  Color? fg,
+  Color? bg,
+  Color? grid,
+});
 
 _WaveInk _skWaveInk(bool up, bool dk) {
   final s = _sk;
@@ -328,35 +334,60 @@ _WaveInk _skWaveInk(bool up, bool dk) {
       line: up
           ? const Color(0xFF38BDF8)
           : (dk ? const Color(0xFF60A5FA) : const Color(0xFF2563EB)),
+      badge: null,
+      fg: null,
       bg: null,
       grid: null,
     ),
-    BlueSkinId.win95 || BlueSkinId.win98 || BlueSkinId.dos => (
+    BlueSkinId.win95 || BlueSkinId.win98 => (
       line: up ? const Color(0xFFFFFF00) : const Color(0xFF00FF00),
+      badge: up ? const Color(0xFF000080) : const Color(0xFF006B3C),
+      fg: up ? const Color(0xFFFFFF55) : const Color(0xFF55FF55),
+      bg: const Color(0xFF000000),
+      grid: const Color(0xFF008040),
+    ),
+    BlueSkinId.dos => (
+      line: up ? const Color(0xFFFFFF55) : const Color(0xFF55FF55),
+      badge: null,
+      fg: up ? const Color(0xFFFFFF55) : const Color(0xFF55FF55),
       bg: const Color(0xFF000000),
       grid: const Color(0xFF008040),
     ),
     BlueSkinId.terminal => (
       line: up ? const Color(0xFF2EE6C5) : const Color(0xFF33FF66),
+      badge: null,
+      fg: null,
       bg: null,
       grid: const Color(0x3333FF66),
     ),
     BlueSkinId.blueprint => (
       line: up ? const Color(0xFFFFFFFF) : const Color(0xFF8CC8FF),
+      badge: null,
+      fg: const Color(0xFFFFFFFF),
       bg: const Color(0xFF072D5C),
       grid: const Color(0x2ECBE4FF),
     ),
     BlueSkinId.gameboy => (
       line: up ? const Color(0xFF306230) : const Color(0xFF0F380F),
+      badge: null,
+      fg: null,
       bg: null,
       grid: const Color(0x40306230),
     ),
     BlueSkinId.eink => (
       line: const Color(0xFF141414),
+      badge: null,
+      fg: null,
       bg: null,
       grid: const Color(0x26141414),
     ),
-    _ => (line: up ? s.accentFor(dk) : s.primaryFor(dk), bg: null, grid: null),
+    _ => (
+      line: up ? s.accentFor(dk) : s.primaryFor(dk),
+      badge: null,
+      fg: null,
+      bg: null,
+      grid: null,
+    ),
   };
 }
 
@@ -1658,11 +1689,13 @@ class _SkinWindow extends StatelessWidget {
     required this.title,
     required this.wide,
     required this.child,
+    this.headless = false,
   });
   final BlueSkin skin;
   final String title;
   final bool wide;
   final Widget child;
+  final bool headless;
 
   String get _caption =>
       title == 'BlueClash' ? 'BlueClash' : 'BlueClash - $title';
@@ -1713,10 +1746,140 @@ class _SkinWindow extends StatelessWidget {
     );
   }
 
+  Widget _buildHeadless(Color page) {
+    switch (skin.id) {
+      case BlueSkinId.win95 || BlueSkinId.win98:
+        return DecoratedBox(
+          decoration: const ShapeDecoration(
+            color: Color(0xFFC0C0C0),
+            shape: SkinBorder(edge: SkinEdge.bevel),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(3, 2, 3, 3),
+            child: child,
+          ),
+        );
+      case BlueSkinId.dos:
+        return DecoratedBox(
+          decoration: const ShapeDecoration(
+            color: Color(0xFF0000AA),
+            shape: SkinBorder(edge: SkinEdge.dos, tone: Color(0xFF55FFFF)),
+          ),
+          child: Padding(padding: const EdgeInsets.all(9), child: child),
+        );
+      case BlueSkinId.winxp:
+        return ColoredBox(
+          color: const Color(0xFF0054E3),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(3, 0, 3, 3),
+            child: ColoredBox(color: page, child: child),
+          ),
+        );
+      case BlueSkinId.vista:
+        return DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[
+                Color(0xEB223846),
+                Color(0xE60E1C26),
+                Color(0xEB1A2E3B),
+                Color(0xF0081118),
+              ],
+              stops: <double>[0, 0.46, 0.52, 1],
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: page,
+                shape: const RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(2)),
+                  side: BorderSide(color: Color(0x597AD7E8)),
+                ),
+              ),
+              child: ClipRect(child: child),
+            ),
+          ),
+        );
+      case BlueSkinId.win7:
+        return DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[
+                Color(0xB3B9D4EE),
+                Color(0x8C7FA3C9),
+                Color(0xA6C3DAF0),
+                Color(0x997A9CC2),
+              ],
+              stops: <double>[0, 0.45, 0.5, 1],
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: page,
+                shape: const RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(2)),
+                  side: BorderSide(color: Color(0x99506070)),
+                ),
+              ),
+              child: ClipRect(child: child),
+            ),
+          ),
+        );
+      case BlueSkinId.win10:
+        final ac = skin.primaryFor(_skDk);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: page.withValues(alpha: 0.9),
+            border: Border(
+              left: BorderSide(color: ac),
+              right: BorderSide(color: ac),
+              bottom: BorderSide(color: ac),
+            ),
+          ),
+          child: child,
+        );
+      case BlueSkinId.platinum:
+        return DecoratedBox(
+          decoration: const ShapeDecoration(
+            color: Color(0xFFDDDDDD),
+            shape: SkinBorder(edge: SkinEdge.platinum),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: page,
+                shape: const SkinBorder(
+                  edge: SkinEdge.platinum,
+                  role: SkinRole.input,
+                ),
+              ),
+              child: Padding(padding: const EdgeInsets.all(1), child: child),
+            ),
+          ),
+        );
+      case BlueSkinId.aqua:
+        return ColoredBox(color: page.withValues(alpha: 0.8), child: child);
+      default:
+        return ColoredBox(color: page.withValues(alpha: 0.76), child: child);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final m = wide ? const EdgeInsets.fromLTRB(14, 8, 14, 10) : EdgeInsets.zero;
     final page = _skSurf?.page ?? const Color(0xFFFFFFFF);
+    if (headless) {
+      return _buildHeadless(page);
+    }
+    final m = wide ? const EdgeInsets.fromLTRB(14, 8, 14, 10) : EdgeInsets.zero;
     final Widget frame;
     switch (skin.id) {
       case BlueSkinId.win95:

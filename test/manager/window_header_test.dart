@@ -1,4 +1,6 @@
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/custom/blue_skin.dart';
+import 'package:fl_clash/custom/blue_skin_window_header.dart';
 import 'package:fl_clash/manager/window_manager.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -760,5 +762,35 @@ void main() {
         );
       }
     });
+
+    testWidgets(
+      'selecting a non-default skin styles the outer header and updates its title',
+      (tester) async {
+        addTearDown(() {
+          BlueSkinController.instance.restore(null, null);
+          BlueSkinController.instance.setWindowTitle('BlueClash');
+        });
+        await pumpContainer(
+          tester,
+          version: 15,
+          viewSize: const Size(1200, 800),
+        );
+
+        BlueSkinController.instance.select(BlueSkinId.win95);
+        BlueSkinController.instance.setWindowTitle('订阅管理');
+        await tester.pump();
+
+        if (system.isDesktop) {
+          expect(find.byType(SkinWindowHeaderBar), findsOneWidget);
+          expect(find.byType(WindowHeaderBar), findsNothing);
+          expect(find.text('BlueClash - 订阅管理'), findsOneWidget);
+        }
+
+        BlueSkinController.instance.select(BlueSkinId.aurora);
+        await tester.pump();
+
+        expect(find.byType(SkinWindowHeaderBar), findsNothing);
+      },
+    );
   });
 }

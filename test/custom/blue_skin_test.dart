@@ -1,12 +1,27 @@
 import 'dart:math' as math;
 
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/custom/blue_skin.dart';
 import 'package:fl_clash/custom/blue_skin_paint.dart';
+import 'package:fl_clash/custom/blue_skin_window_header.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../helpers/glyph_finders.dart';
+import '../helpers/test_app.dart';
+
 void main() {
+  setUpAll(() async {
+    loadAppLocalizations(const Locale('en'));
+  });
+
+  tearDown(() {
+    BlueSkinController.instance.restore(null, null);
+    BlueSkinController.instance.setWindowTitle('BlueClash');
+  });
+
   test(
     'every skin resolves unique metadata and readable light/dark contrast',
     () {
@@ -45,11 +60,16 @@ void main() {
     },
   );
 
-  test('controller restores, selects and toggles ambient across new skins', () {
+  test('controller restores, selects and tracks window caption', () {
     final c = BlueSkinController.instance;
     c.restore('win95', false);
     expect(c.skin.id, BlueSkinId.win95);
     expect(c.ambient, isFalse);
+    expect(c.caption, 'BlueClash');
+    c.setWindowTitle('订阅管理');
+    expect(c.caption, 'BlueClash - 订阅管理');
+    c.setWindowTitle('');
+    expect(c.caption, 'BlueClash');
     c.select(BlueSkinId.sakura);
     c.setAmbient(true);
     expect(c.skin.id, BlueSkinId.sakura);
@@ -130,4 +150,101 @@ void main() {
     }
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'every non-default skin renders outer SkinWindowHeaderBar and dispatches caption actions',
+    (tester) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1;
+
+      for (final skin in BlueSkins.all.where((s) => !s.isDefault)) {
+        for (final width in <double>[380, 900]) {
+          tester.view.physicalSize = Size(width, 600);
+          final events = <String>[];
+          await tester.pumpWidget(
+            TestApp(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: SkinWindowHeaderBar(
+                  skin: skin,
+                  title: 'BlueClash - 订阅管理',
+                  height: 32,
+                  isPinned: true,
+                  isMaximized: width == 900,
+                  onDragStart: () => events.add('drag'),
+                  onDoubleTap: () => events.add('doubleTap'),
+                  onPin: () => events.add('pin'),
+                  onMinimize: () => events.add('minimize'),
+                  onMaximize: () => events.add('maximize'),
+                  onClose: () => events.add('close'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: '${skin.id} width=$width',
+          );
+          final barRect = tester.getRect(find.byType(SkinWindowHeaderBar));
+          expect(barRect.width, width);
+          expect(barRect.height, 32);
+
+          if (width == 900) {
+            await tester.timedDragFrom(
+              const Offset(180, 16),
+              const Offset(0, 30),
+              const Duration(milliseconds: 100),
+            );
+            await tester.tap(find.byGlyph(AppGlyphs.pin));
+            await tester.tap(
+              find.byWidgetPredicate(
+                (w) => w is CaptionIcon && w.glyph == CaptionGlyph.minimize,
+              ),
+            );
+            await tester.tap(
+              find.byWidgetPredicate(
+                (w) => w is CaptionIcon && w.glyph == CaptionGlyph.restore,
+              ),
+            );
+            await tester.tap(
+              find.byWidgetPredicate(
+                (w) => w is CaptionIcon && w.glyph == CaptionGlyph.close,
+              ),
+            );
+            await tester.pump();
+            expect(events, <String>[
+              'drag',
+              'pin',
+              'minimize',
+              'maximize',
+              'close',
+            ], reason: '${skin.id} caption actions');
+          }
+        }
+
+        tester.view.physicalSize = const Size(420, 600);
+        await tester.pumpWidget(
+          TestApp(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: SkinWindowHeaderBar(
+                skin: skin,
+                title: 'BlueClash',
+                height: 28,
+                isMacOS: true,
+                onDragStart: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: '${skin.id} macOS');
+        expect(find.byType(IconButton), findsNothing);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

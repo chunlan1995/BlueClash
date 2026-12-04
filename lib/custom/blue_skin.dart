@@ -1177,10 +1177,14 @@ class BlueSkinController extends ChangeNotifier {
 
   BlueSkin _skin = BlueSkins.aurora;
   bool _ambient = true;
+  String _windowTitle = 'BlueClash';
   bool dark = false;
 
   BlueSkin get skin => _skin;
   bool get ambient => _ambient;
+  String get windowTitle => _windowTitle;
+  String get caption =>
+      _windowTitle == 'BlueClash' ? 'BlueClash' : 'BlueClash - $_windowTitle';
 
   void restore(String? skinName, bool? ambient) {
     final next = BlueSkins.of(skinName);
@@ -1200,6 +1204,13 @@ class BlueSkinController extends ChangeNotifier {
   void setAmbient(bool v) {
     if (v == _ambient) return;
     _ambient = v;
+    notifyListeners();
+  }
+
+  void setWindowTitle(String title) {
+    final next = title.isEmpty ? 'BlueClash' : title;
+    if (next == _windowTitle) return;
+    _windowTitle = next;
     notifyListeners();
   }
 }

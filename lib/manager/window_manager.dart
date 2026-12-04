@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/launch.dart';
+import 'package:fl_clash/custom/blue_skin.dart';
+import 'package:fl_clash/custom/blue_skin_window_header.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/config.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -303,19 +305,27 @@ class WindowHeaderContainer extends StatelessWidget {
       builder: (_, ref, child) {
         final isMobileView = ref.watch(isMobileViewProvider);
         final version = ref.watch(versionProvider);
-        final showsHeader = showsWindowHeader(
-          isDesktop: system.isDesktop,
-          isMacOS: system.isMacOS,
-          version: version,
-          isMobileView: isMobileView,
-        );
-        if (!showsHeader) {
-          return child!;
-        }
-        return WindowHeaderLayout(
-          height: kHeaderHeight,
-          header: const WindowHeader(),
-          child: child!,
+        return ListenableBuilder(
+          listenable: BlueSkinController.instance,
+          builder: (_, _) {
+            final skin = BlueSkinController.instance.skin;
+            final showsHeader = !skin.isDefault
+                ? system.isDesktop && (!system.isMacOS || version > 10)
+                : showsWindowHeader(
+                    isDesktop: system.isDesktop,
+                    isMacOS: system.isMacOS,
+                    version: version,
+                    isMobileView: isMobileView,
+                  );
+            if (!showsHeader) {
+              return child!;
+            }
+            return WindowHeaderLayout(
+              height: kHeaderHeight,
+              header: const WindowHeader(),
+              child: child!,
+            );
+          },
         );
       },
       child: child,
@@ -490,24 +500,53 @@ class _WindowHeaderState extends ConsumerState<WindowHeader> {
     final backdropOpacity = ref.watch(isMobileViewProvider)
         ? null
         : ref.watch(windowBlurProvider);
-    return WindowHeaderBar(
-      height: kHeaderHeight,
-      backdropOpacity: backdropOpacity,
-      onDragStart: desktopWindow.startDragging,
-      // rust_api answers title-bar double clicks on macOS by the system setting.
-      onDoubleTap: system.isMacOS ? null : caption.toggleMaximized,
-      title: system.isMacOS ? const Text(appName) : null,
-      actions: system.isMacOS
-          ? null
-          : WindowHeaderActions(
-              state: caption,
+    void handleClose() {
+      ref.read(systemActionProvider.notifier).handleClose();
+    }
+
+    return ListenableBuilder(
+      listenable: BlueSkinController.instance,
+      builder: (_, _) {
+        final ctrl = BlueSkinController.instance;
+        final skin = ctrl.skin;
+        if (!skin.isDefault) {
+          return ValueListenableBuilder<WindowCaptionState>(
+            valueListenable: caption,
+            builder: (_, state, _) => SkinWindowHeaderBar(
+              skin: skin,
+              title: ctrl.caption,
+              height: kHeaderHeight,
+              isMacOS: system.isMacOS,
+              isPinned: state.isPinned,
+              isMaximized: state.isMaximized,
+              isFullScreen: state.isFullScreen,
+              onDragStart: desktopWindow.startDragging,
+              onDoubleTap: system.isMacOS ? null : caption.toggleMaximized,
               onPin: caption.togglePin,
               onMinimize: desktopWindow.minimize,
               onMaximize: caption.toggleMaximized,
-              onClose: () {
-                ref.read(systemActionProvider.notifier).handleClose();
-              },
+              onClose: handleClose,
             ),
+          );
+        }
+        return WindowHeaderBar(
+          height: kHeaderHeight,
+          backdropOpacity: backdropOpacity,
+          onDragStart: desktopWindow.startDragging,
+          // rust_api answers title-bar double clicks on macOS by the system setting.
+          onDoubleTap: system.isMacOS ? null : caption.toggleMaximized,
+          title: system.isMacOS ? const Text(appName) : null,
+          actions: system.isMacOS
+              ? null
+              : WindowHeaderActions(
+                  state: caption,
+                  onPin: caption.togglePin,
+                  onMinimize: desktopWindow.minimize,
+                  onMaximize: caption.toggleMaximized,
+                  onClose: handleClose,
+                ),
+        );
+      },
     );
   }
 }
