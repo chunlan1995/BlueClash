@@ -1184,12 +1184,21 @@ class GuardianNotifier extends Notifier<GuardianState> {
     }
     _B.mergeAllSubs = true;
     if (allIds.isNotEmpty) {
-      final firstEn = allIds.firstWhere(
-        (id) => !_B.disabledSubIds.contains(id),
-        orElse: () => allIds.first,
-      );
-      _B.disabledSubIds.remove(firstEn);
-      _B.setCurrentSubId(ref, firstEn);
+      final cur = _B.currentSubId(ref);
+      final keepCur =
+          cur != null &&
+          allIds.contains(cur) &&
+          !_B.disabledSubIds.contains(cur);
+      final target = keepCur
+          ? cur
+          : allIds.firstWhere(
+              (id) => !_B.disabledSubIds.contains(id),
+              orElse: () => allIds.first,
+            );
+      _B.disabledSubIds.remove(target);
+      if (!keepCur) {
+        _B.setCurrentSubId(ref, target);
+      }
     }
     _emit();
     await _B.syncProfileNodesFromDisk(ref, force: true);
@@ -1221,11 +1230,16 @@ class GuardianNotifier extends Notifier<GuardianState> {
       _B.disabledSubIds.add(subId);
     }
     if (_B.mergeAllSubs && allIds.isNotEmpty) {
-      final firstEn = allIds.firstWhere(
-        (id) => !_B.disabledSubIds.contains(id),
-        orElse: () => allIds.first,
-      );
-      _B.setCurrentSubId(ref, firstEn);
+      final cur = _B.currentSubId(ref);
+      if (cur == null ||
+          !allIds.contains(cur) ||
+          _B.disabledSubIds.contains(cur)) {
+        final firstEn = allIds.firstWhere(
+          (id) => !_B.disabledSubIds.contains(id),
+          orElse: () => allIds.first,
+        );
+        _B.setCurrentSubId(ref, firstEn);
+      }
     }
     _emit();
     if (_B.mergeAllSubs) {

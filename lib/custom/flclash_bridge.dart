@@ -3851,7 +3851,19 @@ class FlClashBridge {
         if (validSubCnt == 0 && provs.isNotEmpty) pendingProv = true;
         if (!isPrim && provs.isNotEmpty) {
           provs.forEach((pk, pv) {
-            final mPv = Map<String, dynamic>.from(pv);
+            final pType = '${pv['type'] ?? ''}'.trim().toLowerCase();
+            final pUrl = '${pv['url'] ?? ''}'.trim();
+            if (pType != 'inline' && (pType != 'http' || pUrl.isEmpty)) {
+              return;
+            }
+            final mPv = Map<String, dynamic>.from(pv)
+              ..remove('proxy')
+              ..remove('dialer-proxy');
+            if (mPv['override'] is Map) {
+              mPv['override'] = Map<String, dynamic>.from(
+                mPv['override'] as Map,
+              )..remove('dialer-proxy');
+            }
             final origPath = '${mPv['path'] ?? ''}'.trim();
             if (origPath.isNotEmpty && !origPath.startsWith('/')) {
               final cleanRel = origPath
@@ -6187,11 +6199,137 @@ class FlClashBridge {
     return out;
   }
 
+  @visibleForTesting
+  static Map<String, dynamic> sanitizeDnsConfig(
+    Map<String, dynamic> rawDns, {
+    required Set<String> validOutbounds,
+  }) {
+    final dns = Map<String, dynamic>.from(rawDns);
+    String rewriteServer(String raw) {
+      final hash = raw.indexOf('#');
+      if (hash < 0 || hash == raw.length - 1) return raw;
+      final prefix = raw.substring(0, hash);
+      final frag = raw.substring(hash + 1);
+      final parts = frag.split('&');
+      var changed = false;
+      for (var i = 0; i < parts.length; i++) {
+        final seg = parts[i];
+        if (seg.isEmpty || seg.contains('=')) continue;
+        if (!validOutbounds.contains(seg) &&
+            !builtInOutbounds.contains(seg.toUpperCase())) {
+          parts[i] = hubGroup;
+          changed = true;
+        }
+      }
+      return changed ? '$prefix#${parts.join('&')}' : raw;
+    }
+
+    List<String>? cleanServerList(dynamic raw) {
+      if (raw is! List) return null;
+      return <String>[
+        for (final item in raw)
+          if ('$item'.trim().isNotEmpty) rewriteServer('$item'.trim()),
+      ];
+    }
+
+    dynamic cleanPolicyValue(dynamic val) {
+      if (val is String) return rewriteServer(val.trim());
+      if (val is List) return cleanServerList(val) ?? const <String>[];
+      return val;
+    }
+
+    Map<String, dynamic> cleanPolicyMap(Map rawPolicy) {
+      final out = <String, dynamic>{};
+      for (final entry in rawPolicy.entries) {
+        final key = '${entry.key}'.trim();
+        if (key.isEmpty) continue;
+        final lower = key.toLowerCase();
+        if (lower.startsWith('rule-set:')) continue;
+        if (key.contains(',') && !lower.startsWith('geosite:')) {
+          final kept = <String>[
+            for (final sub in key.split(','))
+              if (sub.trim().isNotEmpty &&
+                  !sub.trim().toLowerCase().startsWith('rule-set:'))
+                sub.trim(),
+          ];
+          if (kept.isEmpty) continue;
+          out[kept.join(',')] = cleanPolicyValue(entry.value);
+          continue;
+        }
+        out[key] = cleanPolicyValue(entry.value);
+      }
+      return out;
+    }
+
+    for (final k in const <String>[
+      'nameserver',
+      'fallback',
+      'proxy-server-nameserver',
+      'direct-nameserver',
+    ]) {
+      final cleaned = cleanServerList(dns[k]);
+      if (cleaned != null) dns[k] = cleaned;
+    }
+    if (dns['default-nameserver'] is List &&
+        (dns['default-nameserver'] as List).isEmpty) {
+      dns.remove('default-nameserver');
+    }
+    if (dns['nameserver-policy'] is Map) {
+      final cleaned = cleanPolicyMap(dns['nameserver-policy'] as Map);
+      if (cleaned.isEmpty) {
+        dns.remove('nameserver-policy');
+      } else {
+        dns['nameserver-policy'] = cleaned;
+      }
+    }
+    final hasProxyNs =
+        dns['proxy-server-nameserver'] is List &&
+        (dns['proxy-server-nameserver'] as List).isNotEmpty;
+    if (dns['proxy-server-nameserver-policy'] is Map) {
+      final cleaned = hasProxyNs
+          ? cleanPolicyMap(dns['proxy-server-nameserver-policy'] as Map)
+          : const <String, dynamic>{};
+      if (cleaned.isEmpty) {
+        dns.remove('proxy-server-nameserver-policy');
+      } else {
+        dns['proxy-server-nameserver-policy'] = cleaned;
+      }
+    }
+    if (dns['respect-rules'] == true && !hasProxyNs) {
+      dns['respect-rules'] = false;
+    }
+    if (dns['fake-ip-filter'] is List) {
+      final kept = <String>[];
+      for (final item in dns['fake-ip-filter'] as List) {
+        final s = '$item'.trim();
+        if (s.isEmpty) continue;
+        final low = s.toLowerCase();
+        if (low.startsWith('rule-set:') || low.startsWith('rule-set,')) {
+          continue;
+        }
+        kept.add(s);
+      }
+      if (kept.isEmpty) {
+        dns.remove('fake-ip-filter');
+      } else {
+        dns['fake-ip-filter'] = kept;
+      }
+    }
+    return dns;
+  }
+
   static Map<String, dynamic> applyCfg(
     Map<String, dynamic> rawConfig, {
     Iterable<String> injectedProviderKeys = const <String>[],
   }) {
-    final cfg = Map<String, dynamic>.from(rawConfig)..remove('rule-providers');
+    final cfg = Map<String, dynamic>.from(rawConfig)
+      ..remove('rule-providers')
+      ..remove('sub-rules');
+    if (cfg['tun'] is Map) {
+      cfg['tun'] = Map<String, dynamic>.from(cfg['tun'] as Map)
+        ..remove('route-address-set')
+        ..remove('route-exclude-address-set');
+    }
     cfg['find-process-mode'] = 'always';
     cfg['sniffer'] = <String, dynamic>{
       'enable': true,
@@ -6230,7 +6368,7 @@ class FlClashBridge {
           ? Map<String, dynamic>.from(cfg['proxy-providers'] as Map)
           : <String, dynamic>{};
       mergedSubProviders.forEach((k, v) {
-        basePv.putIfAbsent(k, () => v);
+        basePv.putIfAbsent(k, () => Map<String, dynamic>.from(v));
       });
       cfg['proxy-providers'] = basePv;
     }
@@ -6245,34 +6383,43 @@ class FlClashBridge {
       }
     }
     final provKeys = provSet.toList();
-    final mergedPxList = <dynamic>[];
+    final mergedPxList = <Map<String, dynamic>>[];
     final seenPxNms = <String>{};
     final seenPxFps = <String>{};
     if (!skipRawBase && cfg['proxies'] is List) {
       for (final p in cfg['proxies'] as List) {
         if (p is Map) {
           final nm = '${p['name'] ?? ''}'.trim();
-          if (nm.isEmpty || !seenPxNms.add(nm)) continue;
+          if (nm.isEmpty ||
+              builtInOutbounds.contains(nm.toUpperCase()) ||
+              isManagedGroup(nm) ||
+              !seenPxNms.add(nm)) {
+            continue;
+          }
           final fp = _proxyFp(p);
           seenPxFps.add(fp);
           proxyFpByName[nm] = fp;
           final pid = fpSubId[fp] ?? (nodeSubId[nm] ?? primaryMergedSubId);
           if (pid > 0) nodeSubId[nm] = pid;
-          mergedPxList.add(p);
+          mergedPxList.add(Map<String, dynamic>.from(p));
         }
       }
     }
     if (mergeAllSubs && mergedSubProxies.isNotEmpty) {
       for (final ep in mergedSubProxies) {
         var nm = '${ep['name'] ?? ''}'.trim();
-        if (nm.isEmpty) continue;
+        if (nm.isEmpty ||
+            builtInOutbounds.contains(nm.toUpperCase()) ||
+            isManagedGroup(nm)) {
+          continue;
+        }
         final fp = _proxyFp(ep);
         final subPid = ep['_bcSubId'] is int
             ? ep['_bcSubId'] as int
             : (fpSubId[fp] ?? 0);
         if (seenPxFps.contains(fp)) continue;
         final cleanP = Map<String, dynamic>.from(ep)..remove('_bcSubId');
-        if (!seenPxNms.add(nm)) {
+        if (!seenNodeNamesAdd(seenPxNms, nm)) {
           var seq = 2;
           var cand = '$nm #$seq';
           while (!seenPxNms.add(cand)) {
@@ -6288,20 +6435,17 @@ class FlClashBridge {
         mergedPxList.add(cleanP);
       }
     }
-    if (mergedPxList.isNotEmpty) cfg['proxies'] = mergedPxList;
     final inAll = <String>[];
     final byR = <String, List<String>>{};
     for (final p in mergedPxList) {
-      if (p is Map) {
-        final nm = '${p['name'] ?? ''}'.trim();
-        final sv = '${p['server'] ?? ''}'.trim();
-        if (nm.isEmpty) continue;
-        inAll.add(nm);
-        if (!isInfoNode(nm)) {
-          (byR[resolveReg(nm, sv, resolvedNodeIpCache[nm] ?? '').$1] ??=
-                  <String>[])
-              .add(nm);
-        }
+      final nm = '${p['name'] ?? ''}'.trim();
+      final sv = '${p['server'] ?? ''}'.trim();
+      if (nm.isEmpty) continue;
+      inAll.add(nm);
+      if (!isInfoNode(nm)) {
+        (byR[resolveReg(nm, sv, resolvedNodeIpCache[nm] ?? '').$1] ??=
+                <String>[])
+            .add(nm);
       }
     }
     for (final rcKey in byR.keys.toList()) {
@@ -6316,12 +6460,84 @@ class FlClashBridge {
     }
     final cln = inAll.where((n) => !isInfoNode(n)).toList();
     final uIn = cln.isNotEmpty ? cln : inAll;
-    final origG = <Map<String, dynamic>>[
-      if (cfg['proxy-groups'] is List)
-        for (final g in cfg['proxy-groups'] as List)
-          if (g is Map && !isManagedGroup('${g['name'] ?? ''}'))
-            Map<String, dynamic>.from(g),
-    ];
+
+    final managedNames = <String>{
+      hubGroup,
+      for (var ps = 0; ps < 4; ps++) probeGroupAt(ps),
+      for (final wc in countryExtraRoutes.keys)
+        if ((countryExtraRoutes[wc]?.isNotEmpty ?? false)) wlCountryGroup(wc),
+      for (final rc in mRegs) regGroup(rc),
+      for (final cv in vendors)
+        if (cv.id.startsWith('custom_')) custCatGroup(cv.id),
+    };
+
+    var origG = <Map<String, dynamic>>[];
+    if (!skipRawBase && cfg['proxy-groups'] is List) {
+      final seenOrigNames = <String>{};
+      for (final g in cfg['proxy-groups'] as List) {
+        if (g is! Map) continue;
+        final gn = '${g['name'] ?? ''}'.trim();
+        if (gn.isEmpty ||
+            isManagedGroup(gn) ||
+            managedNames.contains(gn) ||
+            seenPxNms.contains(gn) ||
+            builtInOutbounds.contains(gn.toUpperCase()) ||
+            !seenOrigNames.add(gn)) {
+          continue;
+        }
+        origG.add(Map<String, dynamic>.from(g));
+      }
+      var pruned = true;
+      while (pruned && origG.isNotEmpty) {
+        pruned = false;
+        final liveOrigNames = <String>{
+          for (final g in origG) '${g['name'] ?? ''}'.trim(),
+        };
+        final nextOrig = <Map<String, dynamic>>[];
+        for (final g in origG) {
+          final copy = Map<String, dynamic>.from(g);
+          final keptUse = <String>[
+            if (copy['use'] is List)
+              for (final u in copy['use'] as List)
+                if (provSet.contains('$u'.trim())) '$u'.trim(),
+          ];
+          if (keptUse.isEmpty) {
+            copy.remove('use');
+          } else {
+            copy['use'] = dedup(keptUse);
+          }
+          final keptProxies = <String>[
+            if (copy['proxies'] is List)
+              for (final px in copy['proxies'] as List)
+                () {
+                  final pn = '$px'.trim();
+                  return (seenPxNms.contains(pn) ||
+                          liveOrigNames.contains(pn) ||
+                          managedNames.contains(pn) ||
+                          builtInOutbounds.contains(pn.toUpperCase()))
+                      ? pn
+                      : '';
+                }(),
+          ]..removeWhere((s) => s.isEmpty);
+          if (keptProxies.isEmpty) {
+            copy.remove('proxies');
+          } else {
+            copy['proxies'] = dedup(keptProxies);
+          }
+          final includeAll =
+              copy['include-all'] == true ||
+              copy['include-all-proxies'] == true ||
+              copy['include-all-providers'] == true;
+          if (keptProxies.isEmpty && keptUse.isEmpty && !includeAll) {
+            pruned = true;
+            continue;
+          }
+          nextOrig.add(copy);
+        }
+        origG = nextOrig;
+      }
+    }
+
     String? fbOrig;
     for (final g in origG) {
       final gn = '${g['name'] ?? ''}'.trim();
@@ -6424,7 +6640,7 @@ class FlClashBridge {
       };
     }
 
-    cfg['proxy-groups'] = <Map<String, dynamic>>[
+    final finalGroups = <Map<String, dynamic>>[
       buildHubGroup(),
       for (var ps = 0; ps < 4; ps++) buildProbeGroup(ps),
       for (final wc in countryExtraRoutes.keys)
@@ -6445,11 +6661,82 @@ class FlClashBridge {
           },
       ...origG,
     ];
+    cfg['proxy-groups'] = finalGroups;
+
+    final validOutbounds = <String>{
+      ...seenPxNms,
+      for (final g in finalGroups) '${g['name'] ?? ''}'.trim(),
+      ...builtInOutbounds,
+    };
+
+    for (final p in mergedPxList) {
+      final dp = '${p['dialer-proxy'] ?? ''}'.trim();
+      if (dp.isNotEmpty && !validOutbounds.contains(dp)) {
+        p.remove('dialer-proxy');
+      }
+    }
+    if (mergedPxList.isNotEmpty) {
+      cfg['proxies'] = mergedPxList;
+    }
+
+    if (cfg['proxy-providers'] is Map) {
+      final cleanedPv = <String, dynamic>{};
+      for (final entry in (cfg['proxy-providers'] as Map).entries) {
+        if (entry.value is! Map) {
+          cleanedPv['${entry.key}'] = entry.value;
+          continue;
+        }
+        final pv = Map<String, dynamic>.from(entry.value as Map);
+        final px = '${pv['proxy'] ?? ''}'.trim();
+        if (px.isNotEmpty && !validOutbounds.contains(px)) {
+          pv.remove('proxy');
+        }
+        final dp = '${pv['dialer-proxy'] ?? ''}'.trim();
+        if (dp.isNotEmpty && !validOutbounds.contains(dp)) {
+          pv.remove('dialer-proxy');
+        }
+        if (pv['override'] is Map) {
+          final ov = Map<String, dynamic>.from(pv['override'] as Map);
+          final odp = '${ov['dialer-proxy'] ?? ''}'.trim();
+          if (odp.isNotEmpty && !validOutbounds.contains(odp)) {
+            ov.remove('dialer-proxy');
+          }
+          pv['override'] = ov;
+        }
+        cleanedPv['${entry.key}'] = pv;
+      }
+      cfg['proxy-providers'] = cleanedPv;
+    }
+
+    if (cfg['tunnels'] is List) {
+      final keptTunnels = <dynamic>[
+        for (final t in cfg['tunnels'] as List)
+          if (t is! Map ||
+              '${t['proxy'] ?? ''}'.trim().isEmpty ||
+              validOutbounds.contains('${t['proxy'] ?? ''}'.trim()))
+            t,
+      ];
+      if (keptTunnels.isEmpty) {
+        cfg.remove('tunnels');
+      } else {
+        cfg['tunnels'] = keptTunnels;
+      }
+    }
+
+    if (cfg['dns'] is Map) {
+      cfg['dns'] = sanitizeDnsConfig(
+        Map<String, dynamic>.from(cfg['dns'] as Map),
+        validOutbounds: validOutbounds,
+      );
+    }
+
     cfg['rules'] = simpleRules();
     liveAssigned.clear();
     configAppliedCount++;
     return cfg;
   }
+
+  static bool seenNodeNamesAdd(Set<String> set, String value) => set.add(value);
 
   static bool isRunning(Ref ref) => ref.read(isStartProvider);
   static bool watchRunning(WidgetRef ref) => ref.watch(isStartProvider);
@@ -6612,14 +6899,21 @@ class FlClashBridge {
             syncSelectedMapToProfile(ref);
           }
           try {
-            await ref
+            final applied = await ref
                 .read(setupActionProvider.notifier)
                 .applyProfile(force: true, silence: true)
                 .timeout(const Duration(seconds: 12));
-            await ref
-                .read(proxiesActionProvider.notifier)
-                .updateGroups()
-                .timeout(const Duration(seconds: 4));
+            if (!applied) {
+              if (isRunning(ref)) {
+                await setRunning(ref, false);
+                showBannerMsg('订阅配置校验未通过，已自动关闭代理以免网页无法访问', kind: 'error');
+              }
+            } else {
+              await ref
+                  .read(proxiesActionProvider.notifier)
+                  .updateGroups()
+                  .timeout(const Duration(seconds: 4));
+            }
           } catch (_) {}
         }
       } finally {
@@ -7547,6 +7841,14 @@ class FlClashBridge {
 
   static DateTime? _lastDesktopScanAt;
   static int _lastSyncDiskMs = 0;
+  static int? currentSubId(Ref ref) {
+    try {
+      return ref.read(currentProfileIdProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
   static void setCurrentSubId(Ref ref, int subId) {
     if (subId <= 0) return;
     try {
