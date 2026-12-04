@@ -4208,7 +4208,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
           _pBtn(c, '归属', open, glyph: AppGlyphs.caretDown, height: 32),
       popupBuilder: (_) => PopupMenu(
         items: <PopupMenuItem>[
-          for (final rc in _cfgRegs(st).take(10))
+          for (final rc in _cfgRegs(st))
             PopupMenuItem(
               glyph: AppGlyphs.proxies,
               label: '${rc.toUpperCase()} · ${_cleanRegName(rc)}',
