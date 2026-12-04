@@ -1,0 +1,225 @@
+name: BlueClash Release (Android, Windows & macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'android/**'
+      - 'windows/**'
+      - 'macos/**'
+      - 'services/**'
+      - 'plugins/**'
+      - 'core/**'
+      - 'assets/**'
+      - 'arb/**'
+      - 'tool/**'
+      - 'pubspec.yaml'
+      - 'build_config.yaml'
+      - '.github/workflows/custom-release.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 'custom-release-${{ github.ref }}'
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+  GO_VERSION: '1.27.1'
+  NDK_VERSION: r28c
+
+jobs:
+  version:
+    name: Next Version (>= v3.0.0)
+    runs-on: ubuntu-latest
+    outputs:
+      ver: '${{ steps.v.outputs.ver }}'
+      code: '${{ steps.v.outputs.code }}'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: python3 tool/calc_version.py
+
+  build:
+    name: Build ${{ matrix.platform }} (${{ matrix.arch }})
+    needs: [version]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            os: ubuntu-latest
+            arch: arm64
+          - platform: windows
+            os: Windows-2022
+            arch: amd64
+          - platform: macos
+            os: macos-latest
+            arch: arm64
+          - platform: macos
+            os: macos-15-intel
+            arch: amd64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Apply Release Version
+        shell: bash
+        env:
+          APP_VER: '${{ needs.version.outputs.ver }}'
+          APP_CODE: '${{ needs.version.outputs.code }}'
+        run: python3 tool/calc_version.py --apply --ver "$APP_VER" --code "$APP_CODE"
+
+      - name: Apply Core Guard Patch
+        shell: bash
+        run: python3 tool/apply_core_patch.py
+
+      - name: Setup Android Signing from GitHub Secrets
+        if: matrix.platform == 'android'
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_ALIAS" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing Android signing secrets (KEYSTORE, KEY_ALIAS, STORE_PASSWORD, KEY_PASSWORD). Generate a new keystore with keytool and configure GitHub Actions Secrets."
+            exit 1
+          fi
+          mkdir -p android/app
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > android/app/keystore.jks
+          {
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+          } >> android/local.properties
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '${{ env.GO_VERSION }}'
+          cache: true
+          cache-dependency-path: core/go.sum
+
+      - if: matrix.platform == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - if: matrix.platform == 'android'
+        uses: gradle/actions/setup-gradle@v6
+
+      - if: matrix.platform == 'android'
+        id: build-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: '${{ env.NDK_VERSION }}'
+          add-to-path: true
+          link-to-sdk: true
+
+      - if: matrix.platform == 'windows'
+        run: git config --global core.longpaths true
+
+      - if: matrix.platform == 'macos'
+        name: Setup Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app || sudo xcode-select -s /Applications/Xcode_26.2.app || true
+          xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '${{ env.FLUTTER_VERSION }}'
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Verify Formatting & Analysis
+        shell: bash
+        run: |
+          dart format --output=none --set-exit-if-changed lib/custom
+          flutter analyze --no-fatal-infos lib/custom lib/application.dart lib/manager/hotkey_manager.dart lib/pages/home.dart lib/providers/action.dart lib/providers/actions/setup.dart lib/views/navigation.dart lib/core/interface.dart lib/core/lib.dart
+
+      - name: Fetch CA Certificates
+        shell: bash
+        env:
+          CA_BUNDLE: cacert-2026-09-25.pem
+          CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
+        run: |
+          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
+          mkdir -p "$(dirname "$bundle")"
+          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
+          (echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -) || (echo "$CA_BUNDLE_SHA256  $bundle" | shasum -a 256 -c -)
+
+      - if: matrix.platform == 'macos' && matrix.arch == 'amd64'
+        name: Disable Impeller on Intel macOS
+        run: plutil -replace FLTEnableImpeller -bool NO macos/Runner/Info.plist
+
+      - if: matrix.platform == 'macos'
+        name: Verify macOS Info.plist
+        run: plutil -lint macos/Runner/Info.plist
+
+      - if: matrix.platform == 'android'
+        name: Build Android APK
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: '${{ steps.build-ndk.outputs.ndk-path }}'
+          APP_VER: '${{ needs.version.outputs.ver }}'
+        run: dart tool/package.dart android --arch arm64 --env stable --tag "v$APP_VER" -v
+
+      - if: matrix.platform == 'windows'
+        name: Build Windows EXE
+        shell: bash
+        env:
+          APP_VER: '${{ needs.version.outputs.ver }}'
+        run: dart tool/package.dart windows --env stable --tag "v$APP_VER" -v
+
+      - if: matrix.platform == 'macos'
+        name: Build macOS DMG
+        shell: bash
+        env:
+          APP_VER: '${{ needs.version.outputs.ver }}'
+          FLUTTER_MACOS_ARM64_ONLY: '${{ matrix.arch == ''arm64'' }}'
+        run: dart tool/package.dart macos --env stable --tag "v$APP_VER" -v
+
+      - name: Cleanup Android Signing Material
+        if: always() && matrix.platform == 'android'
+        shell: bash
+        run: rm -f android/app/keystore.jks android/local.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 'custom-${{ matrix.platform }}-${{ matrix.arch }}'
+          path: ./dist
+          overwrite: true
+
+  release:
+    name: Publish Release (Android, Windows & macOS)
+    needs: [version, build]
+    if: ${{ !cancelled() && needs.version.result == 'success' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ./dist
+          pattern: 'custom-*'
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: cd ./dist && sha256sum ./* > SHA256SUMS.txt && ls -lh
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.ver }}
+          name: BlueClash v${{ needs.version.outputs.ver }}
+          body: "BlueClash v${{ needs.version.outputs.ver }}（Android · Windows · macOS）：独立品牌重构版本，全面隔离跨平台包名、安装目录、可执行文件、系统服务与数据目录，搭载全新极简几何帆影图标、智能守护、多主题桌面原生外观与安全清洗的多订阅合并。"
+          files: ./dist/*

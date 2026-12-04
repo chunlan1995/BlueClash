@@ -1,0 +1,6 @@
+id=blueclash_mitm_ca
+name=BlueClash MITM CA
+version=1
+versionCode=1
+author=BlueClash
+description=Adds BlueClash's MITM certificate to the system's trusted CAs.

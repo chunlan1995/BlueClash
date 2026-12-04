@@ -1,0 +1,8 @@
+script_template: inno_setup.iss
+app_id: E4A7C2B1-9D3F-4E8A-B612-5F08D93C7A41
+app_name: BlueClash
+publisher: BlueClash
+publisher_url: https://github.com/chunlan1995/BlueClash
+display_name: BlueClash
+executable_name: BlueClash.exe
+setup_icon_file: windows\runner\resources\app_icon.ico
