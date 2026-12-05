@@ -435,65 +435,6 @@ _WaveInk _skWaveInk(bool up, bool dk) {
   };
 }
 
-Widget _skPageFx(double t, double dir, Widget child) {
-  final s = _sk;
-  final o = t.clamp(0.0, 1.0);
-  switch (s.isDefault ? SkinMotion.smooth : s.motionKind) {
-    case SkinMotion.instant:
-      return child;
-    case SkinMotion.stepped:
-      return Opacity(
-        opacity: o,
-        child: Transform.translate(
-          offset: Offset(0, (1 - o) * 8),
-          child: child,
-        ),
-      );
-    case SkinMotion.glitch:
-      final jit = o < 0.55 ? math.sin(o * 95) * (1 - o) * 9 : 0.0;
-      final flick = o < 0.4 ? ((o * 22).floor().isEven ? 0.35 : 0.9) : o;
-      return Opacity(
-        opacity: flick,
-        child: Transform.translate(
-          offset: Offset(jit + (1 - o) * 10 * dir, 0),
-          child: child,
-        ),
-      );
-    case SkinMotion.slide:
-      return Opacity(
-        opacity: o,
-        child: Transform.translate(
-          offset: Offset((1 - t) * 64 * dir, 0),
-          child: child,
-        ),
-      );
-    case SkinMotion.zoom:
-      return Opacity(
-        opacity: o,
-        child: Transform.scale(scale: 0.96 + 0.04 * o, child: child),
-      );
-    case SkinMotion.drift:
-      return Opacity(
-        opacity: o,
-        child: Transform.scale(
-          scale: 0.985 + 0.015 * o,
-          child: Transform.translate(
-            offset: Offset(0, (1 - o) * 6),
-            child: child,
-          ),
-        ),
-      );
-    case SkinMotion.spring || SkinMotion.smooth:
-      return Opacity(
-        opacity: o,
-        child: Transform.translate(
-          offset: Offset((1.0 - t) * 14.0 * dir, (1.0 - t) * 4.0),
-          child: child,
-        ),
-      );
-  }
-}
-
 bool _skHasTaskbar(BlueSkin s) => switch (s.id) {
   BlueSkinId.dos ||
   BlueSkinId.win95 ||

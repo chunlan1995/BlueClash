@@ -567,4 +567,28 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  test(
+    'setWindowTitle updates titleListenable without notifying full-tree skin listeners',
+    () {
+      final ctrl = BlueSkinController.instance;
+      ctrl.setWindowTitle('BlueClash');
+      var skinNotifies = 0;
+      var titleNotifies = 0;
+      void onSkin() => skinNotifies++;
+      void onTitle() => titleNotifies++;
+      ctrl.addListener(onSkin);
+      ctrl.titleListenable.addListener(onTitle);
+      try {
+        ctrl.setWindowTitle('系统设置');
+        ctrl.setWindowTitle('订阅管理');
+      } finally {
+        ctrl.removeListener(onSkin);
+        ctrl.titleListenable.removeListener(onTitle);
+      }
+      expect(skinNotifies, 0);
+      expect(titleNotifies, 2);
+      expect(ctrl.titleListenable.value, 'BlueClash - 订阅管理');
+    },
+  );
 }

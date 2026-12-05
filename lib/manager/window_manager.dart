@@ -512,20 +512,23 @@ class _WindowHeaderState extends ConsumerState<WindowHeader> {
         if (!skin.isDefault) {
           return ValueListenableBuilder<WindowCaptionState>(
             valueListenable: caption,
-            builder: (_, state, _) => SkinWindowHeaderBar(
-              skin: skin,
-              title: ctrl.caption,
-              height: kHeaderHeight,
-              isMacOS: system.isMacOS,
-              isPinned: state.isPinned,
-              isMaximized: state.isMaximized,
-              isFullScreen: state.isFullScreen,
-              onDragStart: desktopWindow.startDragging,
-              onDoubleTap: system.isMacOS ? null : caption.toggleMaximized,
-              onPin: caption.togglePin,
-              onMinimize: desktopWindow.minimize,
-              onMaximize: caption.toggleMaximized,
-              onClose: handleClose,
+            builder: (_, state, _) => ValueListenableBuilder<String>(
+              valueListenable: ctrl.titleListenable,
+              builder: (_, titleText, _) => SkinWindowHeaderBar(
+                skin: skin,
+                title: titleText,
+                height: kHeaderHeight,
+                isMacOS: system.isMacOS,
+                isPinned: state.isPinned,
+                isMaximized: state.isMaximized,
+                isFullScreen: state.isFullScreen,
+                onDragStart: desktopWindow.startDragging,
+                onDoubleTap: system.isMacOS ? null : caption.toggleMaximized,
+                onPin: caption.togglePin,
+                onMinimize: desktopWindow.minimize,
+                onMaximize: caption.toggleMaximized,
+                onClose: handleClose,
+              ),
             ),
           );
         }

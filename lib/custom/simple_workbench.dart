@@ -37,26 +37,16 @@ List<BoxShadow> _e1Shadows(BuildContext context) =>
     (context.colorScheme.brightness == Brightness.dark
         ? const <BoxShadow>[
             BoxShadow(
-              color: Color(0x38000000),
-              offset: Offset(0, 4),
-              blurRadius: 12,
-            ),
-            BoxShadow(
-              color: Color(0x20000000),
-              offset: Offset(0, 1),
-              blurRadius: 3,
+              color: Color(0x30000000),
+              offset: Offset(0, 3),
+              blurRadius: 10,
             ),
           ]
         : const <BoxShadow>[
             BoxShadow(
-              color: Color(0x100F172A),
-              offset: Offset(0, 4),
-              blurRadius: 12,
-            ),
-            BoxShadow(
-              color: Color(0x080F172A),
-              offset: Offset(0, 1),
-              blurRadius: 3,
+              color: Color(0x120F172A),
+              offset: Offset(0, 3),
+              blurRadius: 10,
             ),
           ]);
 List<BoxShadow> _e2Shadows(BuildContext context) =>
@@ -241,6 +231,140 @@ class SimpleModeHost extends ConsumerWidget {
           Theme(data: _skinTheme(Theme.of(context)), child: child!),
       child: TickerMode(enabled: appVis, child: const SimpleWorkbenchView()),
     );
+  }
+}
+
+class _WorkbenchBackdropHost extends StatelessWidget {
+  const _WorkbenchBackdropHost();
+
+  @override
+  Widget build(BuildContext context) {
+    final pageFallback = SurfaceLevel.page.colorOf(context.colorScheme);
+    return ListenableBuilder(
+      listenable: BlueSkinController.instance,
+      builder: (ctx, _) {
+        final ctrl = BlueSkinController.instance;
+        final skin = ctrl.skin;
+        if (skin.isDefault && !ctrl.hasCustomBg) {
+          return const SizedBox.shrink();
+        }
+        final pageCol = _skBg(ctx, SurfaceLevel.page);
+        return SkinBackdrop(
+          skin: skin,
+          dark: _skDk,
+          page: skin.isDefault ? pageFallback : pageCol,
+          animate: ctrl.ambient,
+          customBgPath: ctrl.customBgPath,
+          customBgOpacity: ctrl.customBgOpacity,
+          customBgBlur: ctrl.customBgBlur,
+          customBgRev: ctrl.customBgRev,
+        );
+      },
+    );
+  }
+}
+
+class _FastTabTransition extends StatefulWidget {
+  const _FastTabTransition({
+    required this.tabIndex,
+    required this.direction,
+    required this.duration,
+    required this.curve,
+    required this.motionKind,
+    required this.child,
+  });
+
+  final int tabIndex;
+  final double direction;
+  final Duration duration;
+  final Curve curve;
+  final SkinMotion motionKind;
+  final Widget child;
+
+  @override
+  State<_FastTabTransition> createState() => _FastTabTransitionState();
+}
+
+class _FastTabTransitionState extends State<_FastTabTransition>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+    value: 1.0,
+  );
+  late Animation<double> _curved = CurvedAnimation(
+    parent: _ctrl,
+    curve: widget.curve,
+  );
+  late Animation<Offset> _slide = _buildSlide();
+  late Animation<double> _scale = _buildScale();
+
+  Animation<Offset> _buildSlide() {
+    final dx = switch (widget.motionKind) {
+      SkinMotion.slide => 0.045 * widget.direction,
+      SkinMotion.glitch => 0.015 * widget.direction,
+      SkinMotion.spring || SkinMotion.smooth => 0.014 * widget.direction,
+      _ => 0.0,
+    };
+    final dy = switch (widget.motionKind) {
+      SkinMotion.stepped || SkinMotion.drift => 0.008,
+      SkinMotion.spring || SkinMotion.smooth => 0.004,
+      _ => 0.0,
+    };
+    return Tween<Offset>(
+      begin: Offset(dx, dy),
+      end: Offset.zero,
+    ).animate(_curved);
+  }
+
+  Animation<double> _buildScale() {
+    final start = switch (widget.motionKind) {
+      SkinMotion.zoom => 0.975,
+      SkinMotion.drift => 0.99,
+      _ => 1.0,
+    };
+    return Tween<double>(begin: start, end: 1.0).animate(_curved);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FastTabTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.duration != widget.duration) {
+      _ctrl.duration = widget.duration;
+    }
+    if (oldWidget.curve != widget.curve) {
+      _curved = CurvedAnimation(parent: _ctrl, curve: widget.curve);
+    }
+    if (oldWidget.tabIndex != widget.tabIndex) {
+      _slide = _buildSlide();
+      _scale = _buildScale();
+      if (widget.motionKind == SkinMotion.instant ||
+          widget.duration == Duration.zero) {
+        _ctrl.value = 1.0;
+      } else {
+        _ctrl.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.motionKind == SkinMotion.instant ||
+        widget.duration == Duration.zero) {
+      return widget.child;
+    }
+    Widget out = SlideTransition(position: _slide, child: widget.child);
+    if (widget.motionKind == SkinMotion.zoom ||
+        widget.motionKind == SkinMotion.drift) {
+      out = ScaleTransition(scale: _scale, child: out);
+    }
+    return FadeTransition(opacity: _curved, child: out);
   }
 }
 
@@ -1685,6 +1809,8 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   Timer? _toastClearTimer;
   Timer? _autoUpdTimer;
   bool _prevRunForUpd = false;
+  final List<Widget?> _tabSlots = List<Widget?>.filled(8, null);
+  String _tabCacheSig = '';
   bool _collapseHybrid = false;
   bool _collapseSingleSubs = false;
   final Set<int> _expandedSubIds = <int>{};
@@ -3668,278 +3794,296 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
               final pageCol = _skBg(sCtx, SurfaceLevel.page);
               return Stack(
                 children: <Widget>[
-                  Positioned.fill(
-                    child: ListenableBuilder(
-                      listenable: BlueSkinController.instance,
-                      builder: (bCtx, _) {
-                        final ctrl = BlueSkinController.instance;
-                        if (skin.isDefault && !ctrl.hasCustomBg) {
-                          return const SizedBox.shrink();
-                        }
-                        return SkinBackdrop(
-                          skin: skin,
-                          dark: _skDk,
-                          page: pageCol,
-                          animate: ctrl.ambient,
-                          customBgPath: ctrl.customBgPath,
-                          customBgOpacity: ctrl.customBgOpacity,
-                          customBgBlur: ctrl.customBgBlur,
-                          customBgRev: ctrl.customBgRev,
-                        );
-                      },
-                    ),
-                  ),
-                  SafeArea(
-                    bottom: false,
-                    child: Stack(
-                      children: <Widget>[
-                        KeyedSubtree(
-                          key: const ValueKey<String>('wb_main'),
-                          child: Padding(
-                            padding: EdgeInsets.only(bottom: mainBottom),
-                            child: LayoutBuilder(
-                              builder: (ctx, box) {
-                                final isDesktop = box.maxWidth >= 820;
-                                final isCompact = box.maxWidth < 720;
-                                Widget pageBody;
-                                if (_bTab == 1) {
-                                  pageBody = _buildSubsPage(
-                                    ctx,
-                                    st,
-                                    richSubs,
-                                    run,
-                                    isDesktop,
-                                  );
-                                } else if (_bTab == 2) {
-                                  pageBody = _buildCountryPage(
-                                    ctx,
-                                    st,
-                                    richSubs,
-                                    isDesktop,
-                                  );
-                                } else if (_bTab == 3) {
-                                  pageBody = _buildAiVendorsPage(
-                                    ctx,
-                                    st,
-                                    isDesktop,
-                                  );
-                                } else if (_bTab == 4) {
-                                  pageBody = _buildBrowsersPage(
-                                    ctx,
-                                    st,
-                                    isDesktop,
-                                    isCompact,
-                                  );
-                                } else if (_bTab == 5) {
-                                  pageBody = _buildActiveAppsPage(
-                                    ctx,
-                                    st,
-                                    isCompact,
-                                  );
-                                } else if (_bTab == 6) {
-                                  pageBody = _buildBlacklistPage(
-                                    ctx,
-                                    st,
-                                    isDesktop,
-                                  );
-                                } else if (_bTab == 7) {
-                                  pageBody = _buildSettingsPage(
-                                    ctx,
-                                    st,
-                                    run,
-                                    isDesktop,
-                                  );
-                                } else {
-                                  pageBody = _buildOverviewPage(
-                                    ctx,
-                                    st,
-                                    richSubs,
-                                    run,
-                                    sysPx,
-                                    tunOn,
-                                    isDesktop,
-                                  );
-                                }
-                                final dirSign = _bTab >= _prevTab ? 1.0 : -1.0;
-                                final column = Column(
-                                  children: <Widget>[
-                                    Center(
-                                      child: _hdr(
-                                        ctx,
-                                        st,
-                                        run,
-                                        tunOn,
-                                        isDesktop,
-                                        titles[_bTab],
+                  const Positioned.fill(child: _WorkbenchBackdropHost()),
+                  RepaintBoundary(
+                    child: SafeArea(
+                      bottom: false,
+                      child: Stack(
+                        children: <Widget>[
+                          KeyedSubtree(
+                            key: const ValueKey<String>('wb_main'),
+                            child: Padding(
+                              padding: EdgeInsets.only(bottom: mainBottom),
+                              child: LayoutBuilder(
+                                builder: (ctx, box) {
+                                  final isDesktop = box.maxWidth >= 820;
+                                  final isCompact = box.maxWidth < 720;
+                                  final cacheSig =
+                                      '${skin.id.name}:$_skDk:${BlueSkinController.instance.hasCustomBg}:$isDesktop:$isCompact:${scrollBottom.round()}';
+                                  if (cacheSig != _tabCacheSig) {
+                                    _tabCacheSig = cacheSig;
+                                    _tabSlots.fillRange(
+                                      0,
+                                      _tabSlots.length,
+                                      null,
+                                    );
+                                  }
+                                  Widget pageBody;
+                                  if (_bTab == 1) {
+                                    pageBody = _buildSubsPage(
+                                      ctx,
+                                      st,
+                                      richSubs,
+                                      run,
+                                      isDesktop,
+                                    );
+                                  } else if (_bTab == 2) {
+                                    pageBody = _buildCountryPage(
+                                      ctx,
+                                      st,
+                                      richSubs,
+                                      isDesktop,
+                                    );
+                                  } else if (_bTab == 3) {
+                                    pageBody = _buildAiVendorsPage(
+                                      ctx,
+                                      st,
+                                      isDesktop,
+                                    );
+                                  } else if (_bTab == 4) {
+                                    pageBody = _buildBrowsersPage(
+                                      ctx,
+                                      st,
+                                      isDesktop,
+                                      isCompact,
+                                    );
+                                  } else if (_bTab == 5) {
+                                    pageBody = _buildActiveAppsPage(
+                                      ctx,
+                                      st,
+                                      isCompact,
+                                    );
+                                  } else if (_bTab == 6) {
+                                    pageBody = _buildBlacklistPage(
+                                      ctx,
+                                      st,
+                                      isDesktop,
+                                    );
+                                  } else if (_bTab == 7) {
+                                    pageBody = _buildSettingsPage(
+                                      ctx,
+                                      st,
+                                      run,
+                                      isDesktop,
+                                    );
+                                  } else {
+                                    pageBody = _buildOverviewPage(
+                                      ctx,
+                                      st,
+                                      richSubs,
+                                      run,
+                                      sysPx,
+                                      tunOn,
+                                      isDesktop,
+                                    );
+                                  }
+                                  _tabSlots[_bTab] = RepaintBoundary(
+                                    key: ValueKey<int>(_bTab),
+                                    child: SingleChildScrollView(
+                                      keyboardDismissBehavior:
+                                          ScrollViewKeyboardDismissBehavior
+                                              .onDrag,
+                                      padding: EdgeInsets.fromLTRB(
+                                        isDesktop ? 18 : 14,
+                                        6,
+                                        isDesktop ? 18 : 14,
+                                        scrollBottom,
                                       ),
+                                      child: pageBody,
                                     ),
-                                    Expanded(
-                                      child: RepaintBoundary(
+                                  );
+                                  final dirSign = _bTab >= _prevTab
+                                      ? 1.0
+                                      : -1.0;
+                                  final column = Column(
+                                    children: <Widget>[
+                                      RepaintBoundary(
+                                        child: Center(
+                                          child: _hdr(
+                                            ctx,
+                                            st,
+                                            run,
+                                            tunOn,
+                                            isDesktop,
+                                            titles[_bTab],
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
                                         child: Align(
                                           alignment: Alignment.topCenter,
                                           child: ConstrainedBox(
                                             constraints: const BoxConstraints(
                                               maxWidth: 980,
                                             ),
-                                            child: TweenAnimationBuilder<double>(
-                                              key: ValueKey<int>(_bTab),
-                                              tween: Tween<double>(
-                                                begin: 0.0,
-                                                end: 1.0,
-                                              ),
-                                              duration: skin.ms(220),
+                                            child: _FastTabTransition(
+                                              tabIndex: _bTab,
+                                              direction: dirSign,
+                                              duration: skin.ms(180),
                                               curve: skin.isDefault
                                                   ? Curves.easeOutCubic
                                                   : skin.curve,
-                                              builder: (ctx, t, child) {
-                                                if (t >= 0.999) return child!;
-                                                return _skPageFx(
-                                                  t,
-                                                  dirSign,
-                                                  child!,
-                                                );
-                                              },
-                                              child: SingleChildScrollView(
-                                                keyboardDismissBehavior:
-                                                    ScrollViewKeyboardDismissBehavior
-                                                        .onDrag,
-                                                padding: EdgeInsets.fromLTRB(
-                                                  isDesktop ? 18 : 14,
-                                                  6,
-                                                  isDesktop ? 18 : 14,
-                                                  scrollBottom,
+                                              motionKind: skin.isDefault
+                                                  ? SkinMotion.smooth
+                                                  : skin.motionKind,
+                                              child: RepaintBoundary(
+                                                child: IndexedStack(
+                                                  index: _bTab,
+                                                  children: <Widget>[
+                                                    for (
+                                                      var i = 0;
+                                                      i < _tabSlots.length;
+                                                      i++
+                                                    )
+                                                      _tabSlots[i] == null
+                                                          ? const SizedBox.shrink()
+                                                          : TickerMode(
+                                                              enabled:
+                                                                  i == _bTab,
+                                                              child:
+                                                                  _tabSlots[i]!,
+                                                            ),
+                                                  ],
                                                 ),
-                                                child: pageBody,
                                               ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                );
-                                if (!skin.framed) return column;
-                                return _SkinWindow(
-                                  skin: skin,
-                                  title: titles[_bTab],
-                                  wide: isDesktop,
-                                  headless: _kDesktop,
-                                  child: column,
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                        if (dockShown && bar)
-                          Positioned(
-                            key: const ValueKey<String>('wb_dock'),
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: _SkTaskbar(
-                              skin: skin,
-                              selectedIndex: _bTab,
-                              onSelected: _selectTab,
-                              wide: wideDock,
-                              sysBot: sysBot,
-                            ),
-                          )
-                        else if (dockShown)
-                          Positioned(
-                            key: const ValueKey<String>('wb_dock'),
-                            left: 12,
-                            right: 12,
-                            bottom: 10,
-                            child: SafeArea(
-                              top: false,
-                              child: LayoutBuilder(
-                                builder: (dCtx, dBox) =>
-                                    skin.isDefault ||
-                                        skin.id == BlueSkinId.glass
-                                    ? _AdaptiveGlassDock(
-                                        selectedIndex: _bTab,
-                                        onSelected: _selectTab,
-                                        isDesktop: dBox.maxWidth >= 760,
-                                      )
-                                    : _SkFloatDock(
-                                        skin: skin,
-                                        selectedIndex: _bTab,
-                                        onSelected: _selectTab,
-                                        isDesktop: dBox.maxWidth >= 760,
-                                      ),
+                                    ],
+                                  );
+                                  if (!skin.framed) return column;
+                                  return _SkinWindow(
+                                    skin: skin,
+                                    title: titles[_bTab],
+                                    wide: isDesktop,
+                                    headless: _kDesktop,
+                                    child: column,
+                                  );
+                                },
                               ),
                             ),
                           ),
-                        if (!skin.isDefault)
-                          Positioned.fill(child: SkinScanlines(skin: skin)),
-                        if (_pkOpen)
-                          Positioned.fill(
-                            key: const ValueKey<String>('wb_picker'),
-                            child: _buildBatchPickerModal(sCtx, st),
-                          ),
-                        if (_subOpen)
-                          Positioned.fill(
-                            key: const ValueKey<String>('wb_sub_modal'),
-                            child: _buildSubEditModal(sCtx, st, richSubs, run),
-                          ),
-                        if (_blAddOpen)
-                          Positioned.fill(
-                            key: const ValueKey<String>('wb_bl_modal'),
-                            child: _buildBlAddModal(sCtx),
-                          ),
-                        if (_impOpen)
-                          Positioned.fill(
-                            key: const ValueKey<String>('wb_imp_modal'),
-                            child: _buildSubImportModal(sCtx),
-                          ),
-                        if (_delSubId > 0)
-                          Positioned.fill(
-                            key: const ValueKey<String>('wb_delsub_modal'),
-                            child: _buildSubDelConfirmModal(sCtx),
-                          ),
-                        if (_hkRecAct != null)
-                          Positioned.fill(
-                            key: const ValueKey<String>('wb_hk_modal'),
-                            child: _buildHkRecorderModal(sCtx),
-                          ),
-                        if (_wizOpen)
-                          Positioned.fill(
-                            key: const ValueKey<String>('wb_wiz_modal'),
-                            child: _buildFirstSubWizardModal(sCtx),
-                          ),
-                        if (_qrOpen)
-                          Positioned.fill(
-                            key: const ValueKey<String>('wb_qr_modal'),
-                            child: _buildQrBackupModal(sCtx),
-                          ),
-                        if (_rcptVis)
-                          Positioned(
-                            left: 14,
-                            right: 14,
-                            bottom: tipBottom,
-                            child: SafeArea(
-                              top: false,
-                              child: Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 460,
+                          if (dockShown && bar)
+                            Positioned(
+                              key: const ValueKey<String>('wb_dock'),
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: RepaintBoundary(
+                                child: _SkTaskbar(
+                                  skin: skin,
+                                  selectedIndex: _bTab,
+                                  onSelected: _selectTab,
+                                  wide: wideDock,
+                                  sysBot: sysBot,
+                                ),
+                              ),
+                            )
+                          else if (dockShown)
+                            Positioned(
+                              key: const ValueKey<String>('wb_dock'),
+                              left: 12,
+                              right: 12,
+                              bottom: 10,
+                              child: SafeArea(
+                                top: false,
+                                child: RepaintBoundary(
+                                  child: LayoutBuilder(
+                                    builder: (dCtx, dBox) =>
+                                        skin.isDefault ||
+                                            skin.id == BlueSkinId.glass
+                                        ? _AdaptiveGlassDock(
+                                            selectedIndex: _bTab,
+                                            onSelected: _selectTab,
+                                            isDesktop: dBox.maxWidth >= 760,
+                                          )
+                                        : _SkFloatDock(
+                                            skin: skin,
+                                            selectedIndex: _bTab,
+                                            onSelected: _selectTab,
+                                            isDesktop: dBox.maxWidth >= 760,
+                                          ),
                                   ),
-                                  child: _rcptBanner(sCtx, richSubs),
                                 ),
                               ),
                             ),
-                          )
-                        else if (_toastMsg.isNotEmpty)
-                          Positioned(
-                            left: 14,
-                            right: 14,
-                            bottom: tipBottom,
-                            child: SafeArea(
-                              top: false,
-                              child: _bottomToastOverlay(sCtx),
+                          if (!skin.isDefault)
+                            Positioned.fill(child: SkinScanlines(skin: skin)),
+                          if (_pkOpen)
+                            Positioned.fill(
+                              key: const ValueKey<String>('wb_picker'),
+                              child: _buildBatchPickerModal(sCtx, st),
                             ),
-                          ),
-                      ],
+                          if (_subOpen)
+                            Positioned.fill(
+                              key: const ValueKey<String>('wb_sub_modal'),
+                              child: _buildSubEditModal(
+                                sCtx,
+                                st,
+                                richSubs,
+                                run,
+                              ),
+                            ),
+                          if (_blAddOpen)
+                            Positioned.fill(
+                              key: const ValueKey<String>('wb_bl_modal'),
+                              child: _buildBlAddModal(sCtx),
+                            ),
+                          if (_impOpen)
+                            Positioned.fill(
+                              key: const ValueKey<String>('wb_imp_modal'),
+                              child: _buildSubImportModal(sCtx),
+                            ),
+                          if (_delSubId > 0)
+                            Positioned.fill(
+                              key: const ValueKey<String>('wb_delsub_modal'),
+                              child: _buildSubDelConfirmModal(sCtx),
+                            ),
+                          if (_hkRecAct != null)
+                            Positioned.fill(
+                              key: const ValueKey<String>('wb_hk_modal'),
+                              child: _buildHkRecorderModal(sCtx),
+                            ),
+                          if (_wizOpen)
+                            Positioned.fill(
+                              key: const ValueKey<String>('wb_wiz_modal'),
+                              child: _buildFirstSubWizardModal(sCtx),
+                            ),
+                          if (_qrOpen)
+                            Positioned.fill(
+                              key: const ValueKey<String>('wb_qr_modal'),
+                              child: _buildQrBackupModal(sCtx),
+                            ),
+                          if (_rcptVis)
+                            Positioned(
+                              left: 14,
+                              right: 14,
+                              bottom: tipBottom,
+                              child: SafeArea(
+                                top: false,
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 460,
+                                    ),
+                                    child: _rcptBanner(sCtx, richSubs),
+                                  ),
+                                ),
+                              ),
+                            )
+                          else if (_toastMsg.isNotEmpty)
+                            Positioned(
+                              left: 14,
+                              right: 14,
+                              bottom: tipBottom,
+                              child: SafeArea(
+                                top: false,
+                                child: _bottomToastOverlay(sCtx),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                   Positioned.fill(

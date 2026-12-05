@@ -1913,7 +1913,7 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
           w * (0.5 + 0.34 * math.cos(a + i)),
           h * (0.45 + 0.3 * math.sin(a * (i == 2 ? 2 : 1) + i * 0.7)),
         );
-        _radial(c, o, short * (0.42 + 0.06 * i), cols[i]);
+        _radial(c, o, short * (0.31 + 0.04 * i), cols[i]);
       }
     case BlueSkinId.cyberpunk:
       _floorGrid(
@@ -1958,9 +1958,9 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
         _radial(
           c,
           Offset(x, h * (0.72 + i * 0.1)),
-          short * 0.28,
+          short * 0.24,
           const Color(0x8CF8F5EE),
-          sx: 2.8,
+          sx: 2.5,
           sy: 0.45,
         );
       }
@@ -1971,22 +1971,22 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
         h * 0.62,
         t * 8 % 1.0,
         const Color(0xFF01CDFE),
-        verticals: 18,
-        rows: 12,
+        verticals: 16,
+        rows: 10,
         alpha: 0.55,
       );
     case BlueSkinId.terminal:
-      const col = 28.0;
+      const col = 36.0;
       final cols = (w / col).ceil();
       final cell = Paint();
       for (var i = 0; i < cols; i++) {
         final seed = (i * 7919) % 97;
         final speed = 1 + seed % 3;
         final head = ((t * speed + seed / 97.0) % 1.3) * (h + 200) - 100;
-        for (var k = 0; k < 8; k++) {
-          final y = head - k * 15.0;
+        for (var k = 0; k < 6; k++) {
+          final y = head - k * 18.0;
           if (y < -12 || y > h) continue;
-          final a = k == 0 ? 0.42 : 0.26 * (1 - k / 8);
+          final a = k == 0 ? 0.42 : 0.26 * (1 - k / 6);
           final gw = 3.0 + ((seed + k * 13) % 5);
           cell.color =
               (k == 0 ? const Color(0xFFB8FFC8) : const Color(0xFF33FF66))
@@ -1995,40 +1995,29 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
         }
       }
     case BlueSkinId.cinnamoroll:
+      final p = Paint()
+        ..color = dark ? const Color(0x1E8BD3FF) : const Color(0x88FFFFFF);
       for (var i = 0; i < 4; i++) {
         final x = ((t * (0.9 + i * 0.3) + i * 0.27) % 1.0) * (w + 160) - 80;
         final y = h * (0.14 + (i % 3) * 0.28) + math.sin(t * tau * 2 + i) * 6;
         final r = short * (0.045 + (i % 2) * 0.02);
-        c.drawCircle(
-          Offset(x, y),
-          r,
-          Paint()
-            ..color = dark ? const Color(0x1E8BD3FF) : const Color(0x88FFFFFF),
-        );
-        c.drawCircle(
-          Offset(x + r * 0.8, y + r * 0.15),
-          r * 0.72,
-          Paint()
-            ..color = dark ? const Color(0x1E8BD3FF) : const Color(0x88FFFFFF),
-        );
+        c.drawCircle(Offset(x, y), r, p);
+        c.drawCircle(Offset(x + r * 0.8, y + r * 0.15), r * 0.72, p);
       }
     case BlueSkinId.melody:
+      final p = Paint();
       for (var i = 0; i < 6; i++) {
         final seed = (i * 41) % 23;
         final prog = (t * (1.2 + i % 2) + seed / 23.0) % 1.0;
         final x = w * ((0.12 + i * 0.16 + math.sin(prog * tau) * 0.04) % 1.0);
         final y = h * prog;
         final r = 3.5 + (i % 3) * 1.5;
-        c.drawCircle(
-          Offset(x, y),
-          r,
-          Paint()
-            ..color =
-                (i.isEven ? const Color(0xFFFF8DB0) : const Color(0xFFFFFFFF))
-                    .withValues(alpha: dark ? 0.24 : 0.48),
-        );
+        p.color = (i.isEven ? const Color(0xFFFF8DB0) : const Color(0xFFFFFFFF))
+            .withValues(alpha: dark ? 0.24 : 0.48);
+        c.drawCircle(Offset(x, y), r, p);
       }
     case BlueSkinId.kuromi:
+      final p = Paint();
       for (var i = 0; i < 7; i++) {
         final a = t * tau * (1 + i % 2) + i * 1.1;
         final x = w * (0.14 + (i * 0.13) % 0.76) + math.cos(a) * 10;
@@ -2040,13 +2029,9 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
           ..lineTo(x, y + sz)
           ..lineTo(x - sz, y)
           ..close();
-        c.drawPath(
-          d,
-          Paint()
-            ..color =
-                (i.isEven ? const Color(0xFFFF5CA8) : const Color(0xFFC68BFF))
-                    .withValues(alpha: 0.32 + 0.18 * math.sin(a * 2)),
-        );
+        p.color = (i.isEven ? const Color(0xFFFF5CA8) : const Color(0xFFC68BFF))
+            .withValues(alpha: 0.32 + 0.18 * math.sin(a * 2));
+        c.drawPath(d, p);
       }
     case BlueSkinId.pompompurin:
       for (var i = 0; i < 5; i++) {
@@ -2075,26 +2060,23 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
     case BlueSkinId.rct:
       final prog = (t * 4) % 1.0;
       final cx = -10 + (w + 20) * prog;
+      final p = Paint();
       for (var k = 0; k < 3; k++) {
         final kx = cx - k * 12;
         final ky = h * (0.54 - 0.18 * math.sin((prog - k * 0.025) * tau));
+        p.color = k == 0 ? const Color(0xFFF2B705) : const Color(0xFFD93829);
         c.drawRect(
           Rect.fromCenter(center: Offset(kx, ky), width: 9, height: 6),
-          Paint()
-            ..color = k == 0
-                ? const Color(0xFFF2B705)
-                : const Color(0xFFD93829),
+          p,
         );
       }
     case BlueSkinId.minecraft:
+      final p = Paint()
+        ..color = dark ? const Color(0x1EFFFFFF) : const Color(0xCCFFFFFF);
       for (var i = 0; i < 3; i++) {
         final x = ((t * (0.8 + i * 0.25) + i * 0.34) % 1.0) * (w + 180) - 90;
         final y = h * (0.12 + i * 0.11);
-        c.drawRect(
-          Rect.fromLTWH(x, y, 56 + i * 14.0, 14),
-          Paint()
-            ..color = dark ? const Color(0x1EFFFFFF) : const Color(0xCCFFFFFF),
-        );
+        c.drawRect(Rect.fromLTWH(x, y, 56 + i * 14.0, 14), p);
       }
     case BlueSkinId.zelda:
       final pulse = 0.5 + 0.5 * math.sin(t * tau * 3);
@@ -2110,39 +2092,35 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
             0xFF38C9FF,
           ).withValues(alpha: 0.22 + 0.24 * pulse),
       );
+      final dp = Paint()..color = const Color(0x6638C9FF);
       for (var i = 0; i < 5; i++) {
         final prog = (t * 1.6 + i * 0.2) % 1.0;
         c.drawCircle(
           Offset(w * (0.18 + i * 0.16), h * (0.92 - prog * 0.82)),
           2.2,
-          Paint()..color = const Color(0x6638C9FF),
+          dp,
         );
       }
     case BlueSkinId.pokemon:
+      final p = Paint();
       for (var i = 0; i < 5; i++) {
         final a = t * tau * 2 + i * 1.25;
         final x = w * (0.14 + i * 0.18) + math.cos(a) * 12;
         final y = h * (0.2 + (i % 3) * 0.26) + math.sin(a) * 10;
-        c.drawCircle(
-          Offset(x, y),
-          3.2,
-          Paint()
-            ..color =
-                (i.isEven ? const Color(0xFFFFCB05) : const Color(0xFFE03434))
-                    .withValues(alpha: dark ? 0.35 : 0.4),
-        );
+        p.color = (i.isEven ? const Color(0xFFFFCB05) : const Color(0xFFE03434))
+            .withValues(alpha: dark ? 0.35 : 0.4);
+        c.drawCircle(Offset(x, y), 3.2, p);
       }
     case BlueSkinId.animalcrossing:
+      final p = Paint()
+        ..color = dark ? const Color(0x475AD4A1) : const Color(0x4D2EA374);
       for (var i = 0; i < 5; i++) {
         final prog = (t * 1.1 + i * 0.21) % 1.0;
         final x = w * ((0.1 + i * 0.19 + math.sin(prog * tau) * 0.04) % 1.0);
         final y = h * prog;
         c.drawOval(
           Rect.fromCenter(center: Offset(x, y), width: 9, height: 5),
-          Paint()
-            ..color = (dark
-                ? const Color(0x475AD4A1)
-                : const Color(0x4D2EA374)),
+          p,
         );
       }
     default:
@@ -2887,7 +2865,7 @@ class SkinBackdrop extends StatefulWidget {
     required this.dark,
     required this.page,
     required this.animate,
-    this.fps = 15,
+    this.fps = 0,
     this.customBgPath,
     this.customBgOpacity = 0.55,
     this.customBgBlur = 0.0,
@@ -2914,26 +2892,44 @@ class _SkinBackdropState extends State<SkinBackdrop>
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
     duration: _period,
-  )..addListener(_onTick);
-  final ValueNotifier<double> _tick = ValueNotifier<double>(0.0);
+  );
+  ValueNotifier<double>? _tick;
 
   bool get _live => widget.animate && widget.skin.ambient;
+
+  ValueListenable<double> get _ambientSource {
+    if (widget.fps <= 0) return _ctrl;
+    return _tick ??= ValueNotifier<double>(_ctrl.value);
+  }
+
+  void _syncListener() {
+    _ctrl.removeListener(_onTick);
+    if (widget.fps > 0) {
+      _tick ??= ValueNotifier<double>(_ctrl.value);
+      _ctrl.addListener(_onTick);
+    }
+  }
 
   void _onTick() {
     final steps = _period.inSeconds * widget.fps;
     final next = (_ctrl.value * steps).floorToDouble() / steps;
-    if (next != _tick.value) _tick.value = next;
+    final t = _tick;
+    if (t != null && next != t.value) t.value = next;
   }
 
   @override
   void initState() {
     super.initState();
+    _syncListener();
     if (_live) _ctrl.repeat();
   }
 
   @override
   void didUpdateWidget(covariant SkinBackdrop oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.fps != widget.fps) {
+      _syncListener();
+    }
     if (_live && !_ctrl.isAnimating) {
       _ctrl.repeat();
     } else if (!_live && _ctrl.isAnimating) {
@@ -2945,7 +2941,7 @@ class _SkinBackdropState extends State<SkinBackdrop>
   void dispose() {
     _ctrl.removeListener(_onTick);
     _ctrl.dispose();
-    _tick.dispose();
+    _tick?.dispose();
     super.dispose();
   }
 
@@ -3008,7 +3004,11 @@ class _SkinBackdropState extends State<SkinBackdrop>
           RepaintBoundary(
             child: CustomPaint(
               willChange: true,
-              painter: _AmbientPainter(widget.skin, widget.dark, _tick),
+              painter: _AmbientPainter(
+                widget.skin,
+                widget.dark,
+                _ambientSource,
+              ),
             ),
           ),
       ],

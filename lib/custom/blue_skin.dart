@@ -1653,6 +1653,9 @@ class BlueSkinController extends ChangeNotifier {
   BlueSkin _skin = BlueSkins.aurora;
   bool _ambient = true;
   String _windowTitle = 'BlueClash';
+  final ValueNotifier<String> titleListenable = ValueNotifier<String>(
+    'BlueClash',
+  );
   String? _customBgPath;
   double _customBgOpacity = 0.55;
   double _customBgBlur = 0.0;
@@ -1754,6 +1757,6 @@ class BlueSkinController extends ChangeNotifier {
     final next = title.isEmpty ? 'BlueClash' : title;
     if (next == _windowTitle) return;
     _windowTitle = next;
-    notifyListeners();
+    titleListenable.value = caption;
   }
 }

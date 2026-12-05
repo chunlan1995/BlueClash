@@ -1270,12 +1270,13 @@ class BlueClashBridge {
     _scanningStats = true;
     try {
       final h = await appPath.homeDirPath, list = ref.read(profilesProvider);
+      final sigs = await _probeProfileDiskSigs(h, <int>[
+        for (final p in list) p.id,
+      ]);
       for (final p in list) {
-        final pf = File('$h/profiles/${p.id}.yaml'),
-            mt = pf.existsSync()
-                ? pf.lastModifiedSync().millisecondsSinceEpoch
-                : 0,
-            pSig = _providerFilesSig(h, p.id),
+        final sInfo = sigs[p.id];
+        final mt = sInfo?.mtime ?? 0,
+            pSig = sInfo?.provSig ?? '0',
             prev = subDiskStats[p.id];
         if (!force &&
             prev != null &&
@@ -3323,6 +3324,28 @@ class BlueClashBridge {
     return '$cnt/$mtimes/$sizes';
   }
 
+  static Future<Map<int, ({int mtime, String provSig})>> _probeProfileDiskSigs(
+    String homeDir,
+    List<int> pids,
+  ) {
+    if (pids.isEmpty) {
+      return Future<Map<int, ({int mtime, String provSig})>>.value(
+        const <int, ({int mtime, String provSig})>{},
+      );
+    }
+    return Isolate.run(() {
+      final out = <int, ({int mtime, String provSig})>{};
+      for (final pid in pids) {
+        final pf = File('$homeDir/profiles/$pid.yaml');
+        final mt = pf.existsSync()
+            ? pf.lastModifiedSync().millisecondsSinceEpoch
+            : 0;
+        out[pid] = (mtime: mt, provSig: _providerFilesSig(homeDir, pid));
+      }
+      return out;
+    });
+  }
+
   static bool isValidRegCode(String c) =>
       c.isNotEmpty && c != 'DIRECT' && c != 'FOLLOW' && c != 'NONE';
   static List<String> get mRegs {
@@ -3768,12 +3791,14 @@ class BlueClashBridge {
         'd:$disSig',
         'p:$prefSig',
       ];
+      final diskSigs = await _probeProfileDiskSigs(h, <int>[
+        for (final (pid, _) in ordered) pid,
+      ]);
       for (final (pid, lbl) in ordered) {
-        final pf = File('$h/profiles/$pid.yaml');
-        final mt = pf.existsSync()
-            ? pf.lastModifiedSync().millisecondsSinceEpoch
-            : 0;
-        sigParts.add('$pid:$lbl:$mt:${_providerFilesSig(h, pid)}');
+        final sInfo = diskSigs[pid];
+        final mt = sInfo?.mtime ?? 0;
+        final pSig = sInfo?.provSig ?? '0';
+        sigParts.add('$pid:$lbl:$mt:$pSig');
       }
       final sig = sigParts.join(';');
       if (sig == _lastDiskSig &&
@@ -3793,10 +3818,7 @@ class BlueClashBridge {
       var pendingProv = false;
       for (final (pid, lbl) in ordered) {
         final isPrim = pid == curId;
-        final pf = File('$h/profiles/$pid.yaml'),
-            mt = pf.existsSync()
-                ? pf.lastModifiedSync().millisecondsSinceEpoch
-                : 0;
+        final mt = diskSigs[pid]?.mtime ?? 0;
         final parsed = await _readSubInIsolate(h, pid),
             pxs = parsed.$1,
             provs = parsed.$2;

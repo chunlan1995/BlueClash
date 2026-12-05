@@ -374,9 +374,22 @@ class GuardianNotifier extends Notifier<GuardianState> {
     subs: subs ?? v.subs,
   );
   bool _disposed = false;
+  Timer? _emitCoalesceTimer;
+  Timer? _bootDeferTimer;
+
   void _emit() {
     if (_disposed) return;
+    _emitCoalesceTimer?.cancel();
+    _emitCoalesceTimer = null;
     state = _snap();
+  }
+
+  void _emitCoalesced() {
+    if (_disposed || _emitCoalesceTimer != null) return;
+    _emitCoalesceTimer = Timer(const Duration(milliseconds: 32), () {
+      _emitCoalesceTimer = null;
+      if (!_disposed) state = _snap();
+    });
   }
 
   @override
@@ -386,6 +399,8 @@ class GuardianNotifier extends Notifier<GuardianState> {
       _disposed = true;
       _t1?.cancel();
       _t2?.cancel();
+      _emitCoalesceTimer?.cancel();
+      _bootDeferTimer?.cancel();
     });
     Future<void>.microtask(_boot);
     return _snap();
@@ -425,18 +440,20 @@ class GuardianNotifier extends Notifier<GuardianState> {
       '主进程线程与伴生进程树守护已开启 · $enCnt 大厂商 · $bCnt 专享浏览器 · 已保存 $cCnt 项伴生白名单',
       true,
     );
-    unawaited(_B.refreshAllSubDiskStats(ref).then((_) => _emit()));
-    unawaited(refreshCatalogApps());
+    unawaited(_B.refreshAllSubDiskStats(ref).then((_) => _emitCoalesced()));
     if (Platform.isAndroid) {
       unawaited(
         _B.loadApps(ref).then((v) {
           if (_disposed) return;
           _apps = v;
-          _emit();
+          _emitCoalesced();
         }),
       );
     } else {
-      unawaited(scanProcessTreeNow(silentIfNoNew: true));
+      _bootDeferTimer?.cancel();
+      _bootDeferTimer = Timer(const Duration(seconds: 2), () {
+        if (!_disposed) unawaited(scanProcessTreeNow(silentIfNoNew: true));
+      });
     }
     unawaited(_tf());
   }
