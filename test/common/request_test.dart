@@ -11,7 +11,11 @@ import 'package:blue_clash/common/exception.dart';
 import 'package:blue_clash/common/release_asset.dart';
 import 'package:blue_clash/common/request.dart';
 import 'package:blue_clash/enum/enum.dart';
+import 'package:blue_clash/models/models.dart';
+import 'package:blue_clash/providers/app.dart';
+import 'package:blue_clash/providers/config.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:riverpod/riverpod.dart';
 
 class _StalledHttpClient extends Fake implements HttpClient {
   @override
@@ -607,5 +611,39 @@ void main() {
     expect(settled, isFalse);
     await tester.pump(const Duration(seconds: 1));
     await outcome;
+  });
+
+  group('findReleaseProxyFor', () {
+    final releaseUri = Uri.https(
+      'github.com',
+      '/$repository/releases/download/v3.0.6/BlueClash-3.0.6-windows-amd64-setup.exe',
+    );
+
+    test(
+      'uses IPv4 127.0.0.1 mixed port while running and DIRECT when stopped',
+      () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        container.read(patchClashConfigProvider.notifier).value =
+            const PatchClashConfig().copyWith(mixedPort: 7895);
+
+        final req = Request()..attach(container.read);
+        expect(req.findReleaseProxyFor(releaseUri), 'DIRECT');
+
+        container.read(runTimeProvider.notifier).value = 1;
+        expect(req.findReleaseProxyFor(releaseUri), 'PROXY 127.0.0.1:7895');
+
+        container
+            .read(networkSettingProvider.notifier)
+            .value = const NetworkProps().copyWith(
+          authentication: const AuthenticationProps(
+            enable: true,
+            username: 'u',
+            password: 'p',
+          ),
+        );
+        expect(req.findReleaseProxyFor(releaseUri), 'PROXY u:p@127.0.0.1:7895');
+      },
+    );
   });
 }

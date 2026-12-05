@@ -6093,6 +6093,16 @@ class BlueClashBridge {
     ]) {
       ad('IP-CIDR,$lan,DIRECT,no-resolve');
     }
+    for (final selfProc in const <String>[
+      'BlueClash.exe',
+      'BlueClash',
+      'com.blueclash.app',
+    ]) {
+      ad('AND,((PROCESS-NAME,$selfProc),(DOMAIN-SUFFIX,github.com)),$hubGroup');
+      ad(
+        'AND,((PROCESS-NAME,$selfProc),(DOMAIN-SUFFIX,githubusercontent.com)),$hubGroup',
+      );
+    }
     if (blacklistMasterEnabled) {
       for (final br in blacklistRules) {
         if (!br.enabled) continue;
@@ -6242,6 +6252,12 @@ class BlueClashBridge {
           ad('IP-CIDR,$c,$vt,no-resolve');
         }
       }
+    }
+    if (fbDir) {
+      ad('DOMAIN,github.com,$hubGroup');
+      ad('DOMAIN,api.github.com,$hubGroup');
+      ad('DOMAIN,release-assets.githubusercontent.com,$hubGroup');
+      ad('DOMAIN,objects.githubusercontent.com,$hubGroup');
     }
     ad(fbDir ? 'MATCH,DIRECT' : 'MATCH,$hubGroup');
     return out;

@@ -34,24 +34,40 @@ class Request {
   }
 
   Request() {
-    dio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
+    dio = Dio(
+      BaseOptions(
+        headers: {'User-Agent': browserUa},
+        connectTimeout: const Duration(seconds: 20),
+      ),
+    );
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        return HttpClient()..findProxy = _findLocalProxy;
+      },
+    );
     _clashDio = Dio();
     _clashDio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () {
         final client = HttpClient();
         client.findProxy = (Uri uri) {
           client.userAgent = globalState.ua;
-          return _findProxy(uri);
+          return _findLocalProxy(uri);
         };
         return client;
       },
     );
-    releaseDio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
+    releaseDio = Dio(
+      BaseOptions(
+        headers: {'User-Agent': browserUa},
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(minutes: 10),
+      ),
+    );
     releaseDio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () {
         return HttpClient()
           ..badCertificateCallback = ((_, _, _) => false)
-          ..findProxy = _findProxy;
+          ..findProxy = _findLocalProxy;
       },
     );
   }
@@ -62,6 +78,23 @@ class Request {
       return 'DIRECT';
     }
     return BlueClashHttpOverrides.findProxyForReader(read, uri);
+  }
+
+  String findReleaseProxyFor(Uri uri) => _findLocalProxy(uri);
+
+  String _findLocalProxy(Uri uri) {
+    final raw = _findProxy(uri);
+    if (!raw.startsWith('PROXY ')) {
+      return raw;
+    }
+    final at = raw.lastIndexOf('@');
+    final hostStart = at >= 0 ? at + 1 : 'PROXY '.length;
+    final hostPort = raw.substring(hostStart);
+    if (!hostPort.startsWith('localhost:')) {
+      return raw;
+    }
+    return '${raw.substring(0, hostStart)}$localhost:'
+        '${hostPort.substring('localhost:'.length)}';
   }
 
   Future<Response<T>> _download<T>(String url, ResponseType responseType) {
@@ -266,9 +299,10 @@ class Request {
     }
     final path = join(directory, name);
     final uri = releaseAssetUri(tag, name);
+    final proxyActive = _findLocalProxy(uri) != 'DIRECT';
     await _releaseFile(name, () async {
-      if (app case final android?) {
-        await android.downloadFile(
+      if (!proxyActive && app != null) {
+        await app!.downloadFile(
           uri,
           path,
           title: name,

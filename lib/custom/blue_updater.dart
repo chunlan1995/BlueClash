@@ -352,6 +352,9 @@ class BlueUpdater extends ChangeNotifier {
       final dir = await (_resolveUpdateDir?.call() ?? appPath.updateDirPath);
       await (_clearDownloads?.call() ?? clearUpdateDownloads());
       await Directory(dir).create(recursive: true);
+      final assetUri = releaseAssetUri(info.tag, info.assetName!);
+      final route = _redactedProxyRoute(assetUri);
+      commonPrint.log('BlueUpdater downloading ${info.assetName} via $route');
       var lastNotified = 0;
       final path = await _downloadAsset(
         tag: info.tag,
@@ -547,6 +550,15 @@ class BlueUpdater extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _redactedProxyRoute(Uri uri) {
+    final route = request.findReleaseProxyFor(uri);
+    final at = route.lastIndexOf('@');
+    if (route.startsWith('PROXY ') && at >= 0) {
+      return 'PROXY ${route.substring(at + 1)}';
+    }
+    return route;
+  }
+
   String _friendlyError(Object error, {required bool checking}) {
     if (error is ReleaseNotVerifiedException) {
       return '安装包 SHA-256 校验未通过，已放弃安装，请重试';
@@ -555,13 +567,26 @@ class BlueUpdater extends ChangeNotifier {
       return '当前平台的安装包尚未上传完毕，可稍后重试或前往 Release 页';
     }
     if (error is DioException) {
+      final viaProxy =
+          request.findReleaseProxyFor(Uri.https('github.com', '/')) != 'DIRECT';
       if (error.type == DioExceptionType.connectionTimeout ||
           error.type == DioExceptionType.receiveTimeout) {
-        return checking ? '连接 GitHub 超时，开启代理后会自动重试' : '下载超时，请开启代理或检查网络后重试';
+        if (checking) {
+          return viaProxy
+              ? '经代理连接 GitHub 超时，请切换可用节点后重试'
+              : '直连 GitHub 超时，开启代理后会自动重试';
+        }
+        return viaProxy ? '经代理下载超时，请切换可用节点后重试' : '直连下载超时，请先开启代理后再下载更新';
       }
-      return checking
-          ? '无法连接 GitHub Releases，请开启代理后重试'
-          : '下载中断（${error.response?.statusCode ?? '网络异常'}），请重试';
+      if (checking) {
+        return viaProxy
+            ? '经代理连接 GitHub Releases 失败，请切换可用节点后重试'
+            : '无法直连 GitHub Releases，请开启代理后重试';
+      }
+      final detail = error.response?.statusCode ?? '网络异常';
+      return viaProxy
+          ? '经代理下载中断（$detail），请切换可用节点后重试'
+          : '直连下载中断（$detail），请先开启代理后再下载更新';
     }
     return checking ? '检查更新失败，请稍后重试' : '更新处理失败，可前往 Release 页手动下载';
   }

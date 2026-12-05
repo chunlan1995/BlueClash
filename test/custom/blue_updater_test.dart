@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:blue_clash/common/release_asset.dart';
 import 'package:blue_clash/custom/blue_updater.dart';
+import 'package:blue_clash/custom/blueclash_bridge.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -245,5 +246,36 @@ void main() {
       expect(ok, isFalse);
       expect(updater.phase, BlueUpdatePhase.available);
     });
+
+    test(
+      'simpleRules routes BlueClash self-update GitHub traffic through hubGroup',
+      () {
+        final prevFbDir = BlueClashBridge.fbDir;
+        addTearDown(() => BlueClashBridge.fbDir = prevFbDir);
+
+        BlueClashBridge.fbDir = true;
+        final rules = BlueClashBridge.simpleRules();
+        const hub = BlueClashBridge.hubGroup;
+        expect(
+          rules,
+          contains(
+            'AND,((PROCESS-NAME,BlueClash.exe),(DOMAIN-SUFFIX,github.com)),$hub',
+          ),
+        );
+        expect(
+          rules,
+          contains(
+            'AND,((PROCESS-NAME,BlueClash.exe),(DOMAIN-SUFFIX,githubusercontent.com)),$hub',
+          ),
+        );
+        expect(
+          rules,
+          contains('DOMAIN,release-assets.githubusercontent.com,$hub'),
+        );
+        expect(rules, contains('DOMAIN,objects.githubusercontent.com,$hub'));
+        expect(rules, contains('DOMAIN,api.github.com,$hub'));
+        expect(rules.last, 'MATCH,DIRECT');
+      },
+    );
   });
 }
