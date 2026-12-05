@@ -15,12 +15,12 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
         : null;
     // v128_sub_del_and_settings
     // v127_skia_smooth_cards
-    Widget wrapB(Widget x) => _kDesktop
+    Widget wrapB(Widget x) => (_kDesktop || !_sk.isDefault)
         ? x
         : ClipRSuperellipse(
             borderRadius: BorderRadius.circular(22),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
               child: x,
             ),
           );

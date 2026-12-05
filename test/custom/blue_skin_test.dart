@@ -512,4 +512,59 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'SkinBackdrop ambient animation triggers zero widget rebuilds and all SkinThumbs paint cleanly',
+    (tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            children: <Widget>[
+              const Positioned.fill(
+                child: SkinBackdrop(
+                  skin: BlueSkins.cyberpunk,
+                  dark: true,
+                  page: Color(0xFF0A0D18),
+                  animate: true,
+                ),
+              ),
+              SingleChildScrollView(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    for (final s in BlueSkins.all)
+                      SizedBox(
+                        width: 84,
+                        height: 52,
+                        child: SkinThumb(skin: s, dark: false),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+
+      var rebuildCount = 0;
+      final prevHook = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        if (builtOnce) rebuildCount++;
+      };
+      try {
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 33));
+        }
+      } finally {
+        debugOnRebuildDirtyWidget = prevHook;
+      }
+
+      expect(rebuildCount, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

@@ -6,7 +6,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 // v127_skia_smooth_ui
-import 'dart:ui' show BlurStyle, FontFeature, ImageFilter, MaskFilter;
+import 'dart:ui' show FontFeature, ImageFilter;
 
 // v128_eight_tab_pure_ui
 import 'package:blue_clash/ui/icons/icons.dart';
@@ -31,7 +31,6 @@ part 'simple_workbench_skin.dart';
 typedef _FB = BlueClashBridge;
 final bool _kDesktop =
     Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-final bool _kSkiaThrottle = Platform.isWindows || Platform.isLinux;
 List<BoxShadow> _e1Shadows(BuildContext context) =>
     _skShadows(1) ??
     (context.colorScheme.brightness == Brightness.dark
@@ -328,15 +327,38 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
   late final AnimationController _orbitCtrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 8000),
-  )..repeat();
+  )..addListener(_onOrbitTick);
   late final AnimationController _morphCtrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 480),
     value: widget.running ? 1.0 : 0.0,
   );
+  final ValueNotifier<double> _orbitTick = ValueNotifier<double>(0.0);
+
+  bool get _needsOrbit => widget.running || widget.busy;
+
+  void _onOrbitTick() {
+    final skin = _sk;
+    final coarse = skin.motion <= 0 || skin.motionKind == SkinMotion.stepped;
+    final steps = coarse ? 48.0 : 192.0;
+    final next = (_orbitCtrl.value * steps).floorToDouble() / steps;
+    if (next != _orbitTick.value) _orbitTick.value = next;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (_needsOrbit) _orbitCtrl.repeat();
+  }
+
   @override
   void didUpdateWidget(covariant _LivingPowerOrb oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_needsOrbit && !_orbitCtrl.isAnimating) {
+      _orbitCtrl.repeat();
+    } else if (!_needsOrbit && _orbitCtrl.isAnimating) {
+      _orbitCtrl.stop();
+    }
     if (oldWidget.running != widget.running) {
       final to = widget.running ? 1.0 : 0.0, d = _sk.ms(480);
       if (d == Duration.zero) {
@@ -353,8 +375,10 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
 
   @override
   void dispose() {
+    _orbitCtrl.removeListener(_onOrbitTick);
     _orbitCtrl.dispose();
     _morphCtrl.dispose();
+    _orbitTick.dispose();
     super.dispose();
   }
 
@@ -372,27 +396,19 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
               },
         child: RepaintBoundary(
           child: AnimatedBuilder(
-            animation: Listenable.merge(<Listenable>[_orbitCtrl, _morphCtrl]),
+            animation: Listenable.merge(<Listenable>[_orbitTick, _morphCtrl]),
             builder: (ctx, _) {
               final skin = _sk;
               final coarse =
                   skin.motion <= 0 || skin.motionKind == SkinMotion.stepped;
-              final rawP = _orbitCtrl.value,
-                  qSteps = coarse
-                      ? 48.0
-                      : ((widget.busy || widget.running) ? 320.0 : 160.0),
-                  phase = (_kSkiaThrottle || coarse)
-                      ? (rawP * qSteps).floorToDouble() / qSteps
-                      : rawP;
+              final phase = _orbitTick.value;
               final morph = _morphCtrl.value.clamp(0.0, 1.0);
               final custom = SkinOrbPainter.handles(skin.id);
-              final breath = coarse
+              final breath = coarse || !_needsOrbit
                   ? 1.0
                   : widget.busy
                   ? 1.0 + 0.035 * math.sin(phase * math.pi * 12.0)
-                  : (widget.running
-                        ? 1.0 + 0.042 * math.sin(phase * math.pi * 4.0)
-                        : 0.985 + 0.032 * math.sin(phase * math.pi * 2.0));
+                  : 1.0 + 0.042 * math.sin(phase * math.pi * 4.0);
               final ink = custom
                   ? skinOrbInk(
                       skin,
@@ -538,12 +554,21 @@ class _LivingOrbPainter extends CustomPainter {
     final bodyPath = _scallopPath(cx, cy, coreR, amp, rot);
     final glowCol = busy ? _cW : (morph > 0.2 ? _cB : (dark ? _cD : _cB));
     final glowAlpha = busy ? 0.38 : (0.10 + 0.30 * morph);
+    final haloR = coreR * 1.18;
     canvas.drawCircle(
       Offset(cx, cy + 3.0),
-      coreR * 0.94,
+      haloR,
       Paint()
-        ..color = glowCol.withValues(alpha: glowAlpha)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9.0),
+        ..shader =
+            RadialGradient(
+              colors: <Color>[
+                glowCol.withValues(alpha: glowAlpha),
+                glowCol.withValues(alpha: 0.0),
+              ],
+              stops: const <double>[0.55, 1.0],
+            ).createShader(
+              Rect.fromCircle(center: Offset(cx, cy + 3.0), radius: haloR),
+            ),
     );
     final idleSurface = dark
         ? const Color(0xFF1E2638)
@@ -671,19 +696,37 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
   late final AnimationController _waveCtrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2200),
-  );
+  )..addListener(_onWaveTick);
+  final ValueNotifier<double> _waveTick = ValueNotifier<double>(0.0);
   final List<double> _buf = List<double>.filled(_cap, 0.0, growable: true);
   int _lastRev = -1;
   int _lastPushMs = DateTime.now().millisecondsSinceEpoch;
   double _dispFrom = 0.0;
   double _dispTo = 0.0;
+
+  bool get _hasFlowData {
+    if (widget.speedBps > 0) return true;
+    for (final v in _buf) {
+      if (v > 0) return true;
+    }
+    return false;
+  }
+
+  bool get _shouldAnimate => widget.running && _hasFlowData;
+
+  void _onWaveTick() {
+    const steps = 44.0;
+    final next = (_waveCtrl.value * steps).floorToDouble() / steps;
+    if (next != _waveTick.value) _waveTick.value = next;
+  }
+
   @override
   void initState() {
     super.initState();
     _seedBuffer();
     _dispFrom = widget.speedBps.toDouble();
     _dispTo = widget.speedBps.toDouble();
-    if (widget.running) _waveCtrl.repeat();
+    if (_shouldAnimate) _waveCtrl.repeat();
   }
 
   void _seedBuffer() {
@@ -707,11 +750,6 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
   @override
   void didUpdateWidget(covariant _LiveTrafficCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.running && !_waveCtrl.isAnimating) {
-      _waveCtrl.repeat();
-    } else if (!widget.running && _waveCtrl.isAnimating) {
-      _waveCtrl.stop();
-    }
     final now = DateTime.now().millisecondsSinceEpoch;
     if (widget.totalBytes == 0 &&
         widget.speedBps == 0 &&
@@ -722,27 +760,36 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
       _dispFrom = 0.0;
       _dispTo = 0.0;
       _lastPushMs = now;
-      return;
-    }
-    final revChanged = widget.revision != _lastRev && widget.revision > 0;
-    final elapsed = now - _lastPushMs;
-    if (revChanged || elapsed >= 920 || widget.speedBps != oldWidget.speedBps) {
-      if (revChanged && widget.history.length >= 4) {
-        _seedBuffer();
-      } else if (elapsed >= 450 || widget.speedBps != oldWidget.speedBps) {
-        if (_buf.length >= _cap) _buf.removeAt(0);
-        _buf.add(widget.speedBps.toDouble());
-        _lastPushMs = now;
-        _lastRev = widget.revision;
+    } else {
+      final revChanged = widget.revision != _lastRev && widget.revision > 0;
+      final elapsed = now - _lastPushMs;
+      if (revChanged ||
+          elapsed >= 920 ||
+          widget.speedBps != oldWidget.speedBps) {
+        if (revChanged && widget.history.length >= 4) {
+          _seedBuffer();
+        } else if (elapsed >= 450 || widget.speedBps != oldWidget.speedBps) {
+          if (_buf.length >= _cap) _buf.removeAt(0);
+          _buf.add(widget.speedBps.toDouble());
+          _lastPushMs = now;
+          _lastRev = widget.revision;
+        }
+        _dispFrom = _dispTo;
+        _dispTo = widget.speedBps.toDouble();
       }
-      _dispFrom = _dispTo;
-      _dispTo = widget.speedBps.toDouble();
+    }
+    if (_shouldAnimate && !_waveCtrl.isAnimating) {
+      _waveCtrl.repeat();
+    } else if (!_shouldAnimate && _waveCtrl.isAnimating) {
+      _waveCtrl.stop();
     }
   }
 
   @override
   void dispose() {
+    _waveCtrl.removeListener(_onWaveTick);
     _waveCtrl.dispose();
+    _waveTick.dispose();
     super.dispose();
   }
 
@@ -796,20 +843,16 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
                     ),
                     child: RepaintBoundary(
                       child: AnimatedBuilder(
-                        animation: _waveCtrl,
+                        animation: _waveTick,
                         builder: (ctx, _) {
-                          final rawP = _waveCtrl.value,
-                              phase = _kSkiaThrottle
-                                  ? (rawP * 88.0).floorToDouble() / 88.0
-                                  : rawP;
+                          final phase = _waveTick.value;
                           final subRaw =
                               ((DateTime.now().millisecondsSinceEpoch -
                                           _lastPushMs) /
                                       1000.0)
                                   .clamp(0.0, 1.0);
-                          final subFrac = _kSkiaThrottle
-                              ? (subRaw * 36.0).floorToDouble() / 36.0
-                              : subRaw;
+                          final subFrac =
+                              (subRaw * 20.0).floorToDouble() / 20.0;
                           return CustomPaint(
                             painter: _SmoothWavePainter(
                               samples: _buf,
@@ -1049,10 +1092,9 @@ class _SmoothWavePainter extends CustomPainter {
       canvas.drawPath(
         path,
         Paint()
-          ..color = color.withValues(alpha: liveSpeed > 0 ? 0.5 : 0.25)
+          ..color = color.withValues(alpha: liveSpeed > 0 ? 0.28 : 0.14)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 6
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+          ..strokeWidth = 6.5,
       );
     }
     canvas.drawPath(
@@ -1357,13 +1399,13 @@ class _AdaptiveGlassDock extends StatelessWidget {
         ? (dk ? const Color(0xF2151C2B) : const Color(0xF7F8FAFC))
         : (dk ? const Color(0xD9161D2B) : const Color(0xE8F8FAFC));
     final rimCol = cs.onSurface.withValues(alpha: dk ? 0.13 : 0.09);
-    Widget wrapDock(Widget w) => _kDesktop
+    Widget wrapDock(Widget w) => (_kDesktop || !_sk.isDefault)
         ? RepaintBoundary(child: w)
         : RepaintBoundary(
             child: ClipRSuperellipse(
               borderRadius: BorderRadius.circular(24),
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                 child: w,
               ),
             ),
@@ -1594,6 +1636,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   String _toastMsg = '';
   String _toastKind = 'info';
   Timer? _toastTimer;
+  Timer? _toastClearTimer;
   bool _collapseHybrid = false;
   bool _collapseSingleSubs = false;
   final Set<int> _expandedSubIds = <int>{};
@@ -1901,13 +1944,19 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
         .trim();
     if (cln.isEmpty || !mounted) return;
     _toastTimer?.cancel();
+    _toastClearTimer?.cancel();
     setState(() {
       _toastMsg = cln;
       _toastKind = kind;
       _toastVis = true;
     });
     _toastTimer = Timer(const Duration(milliseconds: 2800), () {
-      if (mounted) setState(() => _toastVis = false);
+      if (!mounted) return;
+      setState(() => _toastVis = false);
+      _toastClearTimer?.cancel();
+      _toastClearTimer = Timer(const Duration(milliseconds: 240), () {
+        if (mounted && !_toastVis) setState(() => _toastMsg = '');
+      });
     });
   }
 
@@ -1921,6 +1970,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     }
     _qrTimer?.cancel();
     _toastTimer?.cancel();
+    _toastClearTimer?.cancel();
     _blPollTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onHkKeyEvent);
     for (final c in <TextEditingController>[
@@ -3391,12 +3441,12 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: (() {
-                Widget w(Widget x) => _kDesktop
+                Widget w(Widget x) => (_kDesktop || !_sk.isDefault)
                     ? x
                     : ClipRSuperellipse(
                         borderRadius: BorderRadius.circular(20),
                         child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                           child: x,
                         ),
                       );

@@ -2716,10 +2716,12 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
             builder: (ctx, box) {
               final cols = (box.maxWidth / 168).floor().clamp(2, 6);
               final w = (box.maxWidth - (cols - 1) * 10) / cols;
-              return Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: <Widget>[for (final s in skins) _skinTile(c, s, w)],
+              return RepaintBoundary(
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: <Widget>[for (final s in skins) _skinTile(c, s, w)],
+                ),
               );
             },
           ),
@@ -2773,6 +2775,9 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                               'thumb:$bgPath#${ctrl.customBgRev}',
                             ),
                             fit: BoxFit.cover,
+                            cacheWidth: 160,
+                            gaplessPlayback: true,
+                            filterQuality: FilterQuality.low,
                             errorBuilder: (_, _, _) => DecoratedBox(
                               decoration: _rBox(insetCol, 10),
                               child: Center(

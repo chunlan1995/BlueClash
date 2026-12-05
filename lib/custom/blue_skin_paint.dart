@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -221,9 +222,8 @@ class SkinBorder extends OutlinedBorder {
             path,
             Paint()
               ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.4
-              ..color = col.withValues(alpha: 0.35)
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+              ..strokeWidth = 3.6
+              ..color = col.withValues(alpha: 0.22),
           );
         }
         canvas.drawPath(
@@ -291,8 +291,7 @@ class SkinBorder extends OutlinedBorder {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2.2
-            ..color = col.withValues(alpha: col.a * 0.32)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.1),
+            ..color = col.withValues(alpha: col.a * 0.32),
         );
         canvas.drawPath(
           path,
@@ -922,12 +921,11 @@ void paintSkinBackdrop(
       );
       final rib = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16);
+        ..strokeCap = StrokeCap.round;
       for (final (k, col, sw) in <(double, Color, double)>[
-        (0.0, const Color(0x2E9FE8FF), 80),
-        (0.14, const Color(0x24FFFFFF), 46),
-        (0.3, const Color(0x1F6CF0C2), 64),
+        (0.0, const Color(0x1E9FE8FF), 88),
+        (0.14, const Color(0x1AFFFFFF), 52),
+        (0.3, const Color(0x166CF0C2), 70),
       ]) {
         c.drawPath(
           Path()
@@ -964,39 +962,32 @@ void paintSkinBackdrop(
       }
     case BlueSkinId.win11:
       c.drawRect(full, Paint()..color = page);
-      c.save();
       final cx = w * 0.6, cy = h * 0.62, rr = short * 0.62;
       final petals = dark
           ? const <Color>[
-              Color(0xB31846A8),
-              Color(0x992D6FE0),
-              Color(0x800E2E6E),
-              Color(0x8C3B82F6),
+              Color(0x991846A8),
+              Color(0x882D6FE0),
+              Color(0x700E2E6E),
+              Color(0x7A3B82F6),
             ]
           : const <Color>[
-              Color(0x998AB4F8),
-              Color(0x8C4C8DF6),
-              Color(0x731E5BD6),
-              Color(0x80B9D3FF),
+              Color(0x888AB4F8),
+              Color(0x7A4C8DF6),
+              Color(0x661E5BD6),
+              Color(0x70B9D3FF),
             ];
       for (var i = 0; i < 6; i++) {
-        c.save();
-        c.translate(cx, cy);
-        c.rotate(-0.9 + i * 0.52);
-        c.drawOval(
-          Rect.fromCenter(
-            center: Offset(rr * 0.32, 0),
-            width: rr * 0.95,
-            height: rr * 0.34,
-          ),
-          Paint()
-            ..color = petals[i % petals.length]
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22),
+        final a = -0.9 + i * 0.52;
+        _radial(
+          c,
+          Offset(cx + math.cos(a) * rr * 0.3, cy + math.sin(a) * rr * 0.3),
+          rr * 0.52,
+          petals[i % petals.length],
+          sx: 1.5,
+          sy: 0.65,
         );
-        c.restore();
       }
-      c.restore();
-      c.drawRect(full, Paint()..color = page.withValues(alpha: 0.42));
+      c.drawRect(full, Paint()..color = page.withValues(alpha: 0.36));
     case BlueSkinId.glass:
       c.drawRect(
         full,
@@ -1145,9 +1136,15 @@ void paintSkinBackdrop(
         Offset(0, hz),
         Offset(w, hz),
         Paint()
+          ..color = const Color(0x66FF71CE)
+          ..strokeWidth = 6,
+      );
+      c.drawLine(
+        Offset(0, hz),
+        Offset(w, hz),
+        Paint()
           ..color = const Color(0xFFFF71CE)
-          ..strokeWidth = 2
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+          ..strokeWidth = 2,
       );
     case BlueSkinId.terminal:
       c.drawRect(full, Paint()..color = const Color(0xFF020A03));
@@ -1160,20 +1157,20 @@ void paintSkinBackdrop(
     case BlueSkinId.gameboy:
       c.drawRect(full, Paint()..color = const Color(0xFF9BBC0F));
       final dot = Paint()
-        ..color = const Color(0x120F380F)
+        ..color = const Color(0x160F380F)
         ..strokeWidth = 1;
-      for (var x = 0.0; x < w; x += 3) {
+      for (var x = 0.0; x < w; x += 6) {
         c.drawLine(Offset(x, 0), Offset(x, h), dot);
       }
-      for (var y = 0.0; y < h; y += 3) {
+      for (var y = 0.0; y < h; y += 6) {
         c.drawLine(Offset(0, y), Offset(w, y), dot);
       }
     case BlueSkinId.win95:
       c.drawRect(full, Paint()..color = const Color(0xFF008080));
       final dither = Paint()
-        ..color = const Color(0x0D003838)
+        ..color = const Color(0x10003838)
         ..strokeWidth = 1;
-      for (var y = 0.0; y < h; y += 4) {
+      for (var y = 0.0; y < h; y += 6) {
         c.drawLine(Offset(0, y), Offset(w, y), dither);
       }
     case BlueSkinId.vista:
@@ -1193,12 +1190,11 @@ void paintSkinBackdrop(
       );
       final aur = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 20);
+        ..strokeCap = StrokeCap.round;
       for (final (k, col, sw) in <(double, Color, double)>[
-        (0.0, const Color(0x4528B8A0), 86),
-        (0.16, const Color(0x365CE1E6), 54),
-        (0.32, const Color(0x2864DF6E), 68),
+        (0.0, const Color(0x2E28B8A0), 96),
+        (0.16, const Color(0x245CE1E6), 60),
+        (0.32, const Color(0x1C64DF6E), 76),
       ]) {
         c.drawPath(
           Path()
@@ -1480,17 +1476,10 @@ void paintSkinBackdrop(
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1
         ..color = const Color(0x1EC68BFF);
-      const step = 44.0;
-      for (var y = -step; y < h + step; y += step) {
-        for (var x = -step; x < w + step; x += step) {
-          final d = Path()
-            ..moveTo(x, y - step * 0.45)
-            ..lineTo(x + step * 0.45, y)
-            ..lineTo(x, y + step * 0.45)
-            ..lineTo(x - step * 0.45, y)
-            ..close();
-          c.drawPath(d, argyle);
-        }
+      const step = 52.0;
+      for (var x = -h; x < w + h; x += step) {
+        c.drawLine(Offset(x, 0), Offset(x + h, h), argyle);
+        c.drawLine(Offset(x, 0), Offset(x - h, h), argyle);
       }
       _radial(
         c,
@@ -1669,6 +1658,7 @@ void paintSkinBackdrop(
       final dirtY = grassY + cell;
       final cols = (w / cell).ceil() + 1;
       final rows = ((h - grassY) / cell).ceil() + 1;
+      final tileP = Paint();
       for (var r = 0; r < rows; r++) {
         for (var col = 0; col < cols; col++) {
           final seed = (r * 31 + col * 17) % 11;
@@ -1692,6 +1682,7 @@ void paintSkinBackdrop(
                       ? const Color(0xFF6B6F73)
                       : const Color(0xFF595D61));
           }
+          tileP.color = dark ? tile.withValues(alpha: 0.45) : tile;
           c.drawRect(
             Rect.fromLTWH(
               col * cell,
@@ -1699,7 +1690,7 @@ void paintSkinBackdrop(
               cell + 0.5,
               cell + 0.5,
             ),
-            Paint()..color = dark ? tile.withValues(alpha: 0.45) : tile,
+            tileP,
           );
         }
       }
@@ -1773,11 +1764,17 @@ void paintSkinBackdrop(
           ..color = dark ? const Color(0xFF17221E) : const Color(0xFFF9F2DE),
       );
       final dotP = Paint()
-        ..color = dark ? const Color(0x1F5AD4A1) : const Color(0x2EC88A55);
-      for (var y = 16.0; y < h; y += 26) {
-        for (var x = 16.0; x < w; x += 26) {
-          c.drawCircle(Offset(x, y), 1.6, dotP);
+        ..color = dark ? const Color(0x225AD4A1) : const Color(0x33C88A55)
+        ..strokeWidth = 3.2
+        ..strokeCap = StrokeCap.round;
+      final dots = <Offset>[];
+      for (var y = 18.0; y < h; y += 34) {
+        for (var x = 18.0; x < w; x += 34) {
+          dots.add(Offset(x, y));
         }
+      }
+      if (dots.isNotEmpty) {
+        c.drawPoints(ui.PointMode.points, dots, dotP);
       }
       final wave1 = Path()
         ..moveTo(0, h * 0.84)
@@ -1979,17 +1976,17 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
         alpha: 0.55,
       );
     case BlueSkinId.terminal:
-      const col = 18.0;
+      const col = 28.0;
       final cols = (w / col).ceil();
       final cell = Paint();
       for (var i = 0; i < cols; i++) {
         final seed = (i * 7919) % 97;
         final speed = 1 + seed % 3;
         final head = ((t * speed + seed / 97.0) % 1.3) * (h + 200) - 100;
-        for (var k = 0; k < 12; k++) {
-          final y = head - k * 13.0;
+        for (var k = 0; k < 8; k++) {
+          final y = head - k * 15.0;
           if (y < -12 || y > h) continue;
-          final a = k == 0 ? 0.42 : 0.26 * (1 - k / 12);
+          final a = k == 0 ? 0.42 : 0.26 * (1 - k / 8);
           final gw = 3.0 + ((seed + k * 13) % 5);
           cell.color =
               (k == 0 ? const Color(0xFFB8FFC8) : const Color(0xFF33FF66))
@@ -2173,18 +2170,18 @@ class _BackdropPainter extends CustomPainter {
 }
 
 class _AmbientPainter extends CustomPainter {
-  const _AmbientPainter(this.skin, this.dark, this.t);
+  const _AmbientPainter(this.skin, this.dark, this.tick) : super(repaint: tick);
   final BlueSkin skin;
   final bool dark;
-  final double t;
+  final ValueListenable<double> tick;
 
   @override
   void paint(Canvas canvas, Size size) =>
-      paintSkinAmbient(canvas, size, skin, dark, t);
+      paintSkinAmbient(canvas, size, skin, dark, tick.value);
 
   @override
   bool shouldRepaint(covariant _AmbientPainter old) =>
-      old.t != t || old.skin.id != skin.id || old.dark != dark;
+      old.skin.id != skin.id || old.dark != dark || !identical(old.tick, tick);
 }
 
 class _ScanlinePainter extends CustomPainter {
@@ -2890,7 +2887,7 @@ class SkinBackdrop extends StatefulWidget {
     required this.dark,
     required this.page,
     required this.animate,
-    this.fps = 30,
+    this.fps = 15,
     this.customBgPath,
     this.customBgOpacity = 0.55,
     this.customBgBlur = 0.0,
@@ -2917,9 +2914,16 @@ class _SkinBackdropState extends State<SkinBackdrop>
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
     duration: _period,
-  );
+  )..addListener(_onTick);
+  final ValueNotifier<double> _tick = ValueNotifier<double>(0.0);
 
   bool get _live => widget.animate && widget.skin.ambient;
+
+  void _onTick() {
+    final steps = _period.inSeconds * widget.fps;
+    final next = (_ctrl.value * steps).floorToDouble() / steps;
+    if (next != _tick.value) _tick.value = next;
+  }
 
   @override
   void initState() {
@@ -2939,27 +2943,41 @@ class _SkinBackdropState extends State<SkinBackdrop>
 
   @override
   void dispose() {
+    _ctrl.removeListener(_onTick);
     _ctrl.dispose();
+    _tick.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final live = _live;
-    final steps = _period.inSeconds * widget.fps;
     final path = widget.customBgPath;
     final hasPhoto = path != null && path.trim().isNotEmpty;
     final scrimAlpha = (1.0 - widget.customBgOpacity).clamp(0.05, 0.85);
+    Widget staticBackdrop() => RepaintBoundary(
+      child: CustomPaint(
+        isComplex: true,
+        willChange: false,
+        painter: _BackdropPainter(widget.skin, widget.dark, widget.page, live),
+      ),
+    );
     Widget photoLayer = const SizedBox.shrink();
     if (hasPhoto) {
+      final mq = MediaQuery.maybeOf(context);
+      final targetW = mq != null
+          ? (mq.size.width * mq.devicePixelRatio).round().clamp(480, 1920)
+          : 1280;
       Widget img = Image.file(
         File(path),
         key: ValueKey<String>('$path#${widget.customBgRev}'),
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        cacheWidth: targetW,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.low,
+        errorBuilder: (_, _, _) => staticBackdrop(),
       );
       if (widget.customBgBlur > 0.2) {
         img = ClipRect(
@@ -2972,39 +2990,25 @@ class _SkinBackdropState extends State<SkinBackdrop>
           ),
         );
       }
-      photoLayer = Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          img,
-          ColoredBox(color: widget.page.withValues(alpha: scrimAlpha)),
-        ],
+      photoLayer = RepaintBoundary(
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            img,
+            ColoredBox(color: widget.page.withValues(alpha: scrimAlpha)),
+          ],
+        ),
       );
     }
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        RepaintBoundary(
-          child: CustomPaint(
-            painter: _BackdropPainter(
-              widget.skin,
-              widget.dark,
-              widget.page,
-              live,
-            ),
-          ),
-        ),
-        if (hasPhoto) RepaintBoundary(child: photoLayer),
+        if (!hasPhoto) staticBackdrop() else photoLayer,
         if (live)
           RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _ctrl,
-              builder: (ctx, _) => CustomPaint(
-                painter: _AmbientPainter(
-                  widget.skin,
-                  widget.dark,
-                  (_ctrl.value * steps).floorToDouble() / steps,
-                ),
-              ),
+            child: CustomPaint(
+              willChange: true,
+              painter: _AmbientPainter(widget.skin, widget.dark, _tick),
             ),
           ),
       ],
@@ -3026,12 +3030,28 @@ class _ThumbPainter extends CustomPainter {
     final card = sf?.card ?? (dark ? const Color(0xFF1A2130) : _white);
     final fg = sf?.fg ?? (dark ? _white : const Color(0xFF0F172A));
     final dk = skin.resolve(b) == Brightness.dark;
-    canvas.save();
-    canvas.scale(0.5);
-    final big = Size(size.width * 2, size.height * 2);
-    paintSkinBackdrop(canvas, big, skin, dk, page, animated: false);
-    canvas.restore();
     final w = size.width, h = size.height;
+    final full = Offset.zero & size;
+    final gradCols = skin.preview.length >= 2
+        ? <Color>[
+            dk && !skin.fixedBrightness ? page : skin.preview.first,
+            Color.lerp(
+              dk && !skin.fixedBrightness ? page : skin.preview.first,
+              skin.preview.last,
+              dk ? 0.34 : 0.26,
+            )!,
+          ]
+        : <Color>[page, page];
+    canvas.drawRect(
+      full,
+      Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(w, h), gradCols),
+    );
+    _radial(
+      canvas,
+      Offset(w * 0.82, h * 0.2),
+      math.min(w, h) * 0.65,
+      skin.primaryFor(dk).withValues(alpha: dk ? 0.24 : 0.2),
+    );
     final win = Rect.fromLTWH(w * 0.12, h * 0.14, w * 0.76, h * 0.58);
     final edge = SkinBorder(
       edge: skin.edge,
@@ -3150,7 +3170,12 @@ class SkinThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(painter: _ThumbPainter(skin, dark), size: Size.infinite),
+    child: CustomPaint(
+      isComplex: true,
+      willChange: false,
+      painter: _ThumbPainter(skin, dark),
+      size: Size.infinite,
+    ),
   );
 }
 
@@ -3350,11 +3375,7 @@ class SkinOrbPainter extends CustomPainter {
     final face = Rect.fromCenter(center: o, width: r * 1.6, height: r * 1.6);
     const g = Color(0xFF33FF66);
     if (running) {
-      c.drawRect(
-        face,
-        _fill(g.withValues(alpha: 0.35))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-      );
+      c.drawRect(face, _fill(g.withValues(alpha: 0.35)));
       c.drawRect(face, _fill(g));
     } else {
       c.drawRect(face, _fill(const Color(0xFF000000)));
@@ -3498,8 +3519,7 @@ class SkinOrbPainter extends CustomPainter {
       c.drawCircle(
         o,
         rad * (1.08 + 0.06 * pulse),
-        _fill(aura.withValues(alpha: 0.35 + 0.2 * pulse))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
+        _fill(aura.withValues(alpha: 0.35 + 0.2 * pulse)),
       );
       final wp = (phase * 2) % 1.0;
       c.drawCircle(
@@ -3574,8 +3594,7 @@ class SkinOrbPainter extends CustomPainter {
       c.drawCircle(
         o + Offset(0, rad * 0.45),
         rad * 0.42,
-        _fill(aura.withValues(alpha: 0.38))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        _fill(aura.withValues(alpha: 0.38)),
       );
     }
   }
@@ -3678,8 +3697,7 @@ class SkinOrbPainter extends CustomPainter {
     final glow = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 6
-      ..color = col.withValues(alpha: 0.35 * flick)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+      ..color = col.withValues(alpha: 0.35 * flick);
     final outer = Rect.fromCircle(center: o, radius: r * 0.9);
     for (var i = 0; i < 10; i++) {
       final a = rot + i * math.pi * 2 / 10;
@@ -3733,8 +3751,7 @@ class SkinOrbPainter extends CustomPainter {
     final body = _scallop(o, rad, 0.05, 14);
     c.drawPath(
       body.shift(const Offset(0, 2.5)),
-      _fill(const Color(0x40402A10))
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+      _fill(const Color(0x40402A10)),
     );
     final cols = running || busy
         ? const <Color>[Color(0xFFF1D58E), Color(0xFFC79A45), Color(0xFF7A5A22)]
@@ -3805,16 +3822,11 @@ class SkinOrbPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3 * (1 - wp)
-          ..color = const Color(0xFF1C1A18).withValues(alpha: 0.35 * (1 - wp))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
+          ..color = const Color(0xFF1C1A18).withValues(alpha: 0.35 * (1 - wp)),
       );
     }
     if (running) {
-      c.drawPath(
-        path,
-        _fill(red.withValues(alpha: 0.35))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
-      );
+      c.drawPath(path, _fill(red.withValues(alpha: 0.35)));
       c.drawPath(path, _fill(red));
       c.drawPath(
         const RoundedSuperellipseBorder(
@@ -3838,8 +3850,7 @@ class SkinOrbPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 5
-          ..color = red.withValues(alpha: 0.12)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
+          ..color = red.withValues(alpha: 0.12),
       );
     }
     c.restore();

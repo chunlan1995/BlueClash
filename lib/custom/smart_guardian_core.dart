@@ -1714,6 +1714,25 @@ extension GuardianCoreExt on GuardianNotifier {
         }
         return (b.up + b.dn).compareTo(a.up + a.dn);
       });
+      final prevUpR = _upR;
+      final prevDnR = _dnR;
+      final prevWaveActive = _wave.any(
+        (w) => w.vBps > 0 || w.fBps > 0 || w.dBps > 0,
+      );
+      var sameProcs = list.length == _procsL.length;
+      if (sameProcs) {
+        for (var i = 0; i < list.length; i++) {
+          final a = list[i], b = _procsL[i];
+          if (a.name != b.name ||
+              a.up != b.up ||
+              a.dn != b.dn ||
+              a.conns != b.conns ||
+              a.rLbl != b.rLbl) {
+            sameProcs = false;
+            break;
+          }
+        }
+      }
       _upR = (gU * k).round();
       _dnR = (gD * k).round();
       _vR = (vBytes * k).round();
@@ -1722,7 +1741,14 @@ extension GuardianCoreExt on GuardianNotifier {
       if (_wave.length >= 28) _wave.removeAt(0);
       _wave.add((vBps: _vR, fBps: _fR, dBps: _dR));
       _procsL = list;
-      if (appVis) _emit();
+      final changed =
+          _upR > 0 ||
+          _dnR > 0 ||
+          prevUpR > 0 ||
+          prevDnR > 0 ||
+          prevWaveActive ||
+          !sameProcs;
+      if (appVis && changed) _emit();
     } catch (_) {
     } finally {
       _b1 = false;
