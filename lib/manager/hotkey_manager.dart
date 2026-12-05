@@ -124,9 +124,7 @@ class _HotKeyManagerState extends ConsumerState<HotKeyManager> {
     final systemAction = ref.read(systemActionProvider.notifier);
     switch (action) {
       case HotAction.mode:
-        unawaited(
-          ref.read(guardianProvider.notifier).setFbDir(!BlueClashBridge.fbDir),
-        );
+        unawaited(ref.read(guardianProvider.notifier).cycleFbMode());
       case HotAction.start:
         commonAction.toggleRunning();
       case HotAction.view:
@@ -136,11 +134,17 @@ class _HotKeyManagerState extends ConsumerState<HotKeyManager> {
       case HotAction.tun:
         systemAction.updateTun();
       case HotAction.ruleMode:
-        unawaited(ref.read(guardianProvider.notifier).setFbDir(false));
+        unawaited(
+          ref.read(guardianProvider.notifier).setFbMode(FallbackMode.overseas),
+        );
       case HotAction.globalMode:
-        unawaited(ref.read(guardianProvider.notifier).setFbDir(false));
+        unawaited(
+          ref.read(guardianProvider.notifier).setFbMode(FallbackMode.proxy),
+        );
       case HotAction.directMode:
-        unawaited(ref.read(guardianProvider.notifier).setFbDir(true));
+        unawaited(
+          ref.read(guardianProvider.notifier).setFbMode(FallbackMode.direct),
+        );
       case HotAction.delayTest:
         unawaited(ref.read(guardianProvider.notifier).chkNow());
       case HotAction.updateProfiles:

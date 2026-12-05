@@ -105,6 +105,7 @@ typedef SwitchRec = ({
 });
 typedef GuardianState = ({
   bool fbDir,
+  FallbackMode fbMode,
   bool auto,
   bool lock,
   bool autoHeal,
@@ -276,6 +277,7 @@ class GuardianNotifier extends Notifier<GuardianState> {
         : (totS > 0 ? 1 : 0);
     return (
       fbDir: _B.fbDir,
+      fbMode: _B.fallbackMode,
       auto: _B.autoFo,
       lock: _B.lkReg,
       autoHeal: _B.autoHeal,
@@ -1675,12 +1677,17 @@ class GuardianNotifier extends Notifier<GuardianState> {
     }
   }
 
-  Future<void> setFbDir(bool direct) async {
-    if (_B.fbDir == direct) return;
-    _B.fbDir = direct;
+  Future<void> setFbDir(bool direct) =>
+      setFbMode(direct ? FallbackMode.direct : FallbackMode.proxy);
+
+  Future<void> cycleFbMode() => setFbMode(_B.nextFallbackMode(_B.fallbackMode));
+
+  Future<void> setFbMode(FallbackMode mode) async {
+    if (_B.fallbackMode == mode) return;
+    _B.fallbackMode = mode;
     _emit();
     await _B.requestApplyProfile(ref, onStatusChanged: _emit);
-    if (direct && _B.isRunning(ref)) {
+    if (mode != FallbackMode.proxy && _B.isRunning(ref)) {
       for (final c in await _B.fetchConns(ref)) {
         if (!c.chains.contains('DIRECT') &&
             c.chains.contains(_B.hubGroup) &&
@@ -1692,14 +1699,21 @@ class GuardianNotifier extends Notifier<GuardianState> {
         }
       }
     }
-    _log(
-      LogCat.core,
-      direct ? '全局兜底已切为「物理直连 (仅代理被代理列表)」' : '全局兜底已切为「其余流量走粘滞区域代理」',
-      direct
-          ? '已收起基准国家选择；主进程、伴生进程与专享浏览器 100% 统一走代理，其余走物理直连'
-          : '已恢复 ${_cRl()} 粘滞主干出口兜底',
-      true,
-    );
+    final (title, detail) = switch (mode) {
+      FallbackMode.direct => (
+        '默认出口已切为「全局直连 (仅代理规则列表)」',
+        '已收起基准国家选择；主进程、伴生进程与专享浏览器统一走代理，其余走物理直连',
+      ),
+      FallbackMode.overseas => (
+        '默认出口已切为「海外代理 (非中国大陆走 ${_cRl()})」',
+        '中国大陆与局域网直连，非中国大陆请求自动走 ${_cRl()} 主干出口',
+      ),
+      FallbackMode.proxy => (
+        '默认出口已切为「代理分流 (未命中走 ${_cRl()})」',
+        '已恢复 ${_cRl()} 粘滞主干出口兜底',
+      ),
+    };
+    _log(LogCat.core, title, detail, true);
     await _rcGs();
   }
 

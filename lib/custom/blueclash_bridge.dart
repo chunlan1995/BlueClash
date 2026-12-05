@@ -32,6 +32,8 @@ import 'package:image_picker/image_picker.dart';
 
 import 'blue_skin.dart';
 
+enum FallbackMode { proxy, overseas, direct }
+
 final class _WinProcEntry32W extends ffi.Struct {
   @ffi.Uint32()
   external int dwSize;
@@ -1812,7 +1814,7 @@ class BlueClashBridge {
       <(HotAction, String, String)>[
         (HotAction.view, '显示 / 隐藏主窗口', '随时呼出或隐藏桌面主界面'),
         (HotAction.start, '启动 / 停止代理', '一键切换核心代理运行状态'),
-        (HotAction.mode, '切换分流 / 全局直连', '在代理分流与全局直连间切换'),
+        (HotAction.mode, '切换默认出口模式', '在代理分流、海外代理与全局直连间切换'),
         (HotAction.proxy, '开关系统代理', '切换操作系统全局系统代理'),
         (HotAction.tun, '开关 TUN 模式', '切换虚拟网卡接管模式'),
         (HotAction.delayTest, '一键节点测速', '对当前出口执行即时延迟测速'),
@@ -3259,6 +3261,10 @@ class BlueClashBridge {
 
   static const String brandName = 'BlueClash';
   static const String appVersion = '3.0.0';
+  static const String appBuildDate = '2026-12-05';
+  static const String repoUrl = 'https://github.com/$repository';
+  static const String upstreamRepoUrl = 'https://github.com/chen08209/FlClash';
+  static const String coreRepoUrl = 'https://github.com/MetaCubeX/mihomo';
   static const String hubGroup = '🎯 极简-代理主干';
   static String regGroup(String rc) => '🎯 极简-$rc';
   static String custCatGroup(String id) => '🎯 极简-自定-$id';
@@ -4980,7 +4986,27 @@ class BlueClashBridge {
     ),
   ];
   static bool simpleTakeover = true;
-  static bool fbDir = true;
+  static FallbackMode fallbackMode = FallbackMode.direct;
+  static bool get fbDir => fallbackMode == FallbackMode.direct;
+  static set fbDir(bool value) =>
+      fallbackMode = value ? FallbackMode.direct : FallbackMode.proxy;
+  static FallbackMode parseFallbackMode(Object? rawMode, Object? rawFbDir) {
+    if (rawMode is String) {
+      for (final m in FallbackMode.values) {
+        if (m.name == rawMode) return m;
+      }
+    }
+    if (rawFbDir is bool) {
+      return rawFbDir ? FallbackMode.direct : FallbackMode.proxy;
+    }
+    return FallbackMode.direct;
+  }
+
+  static FallbackMode nextFallbackMode(FallbackMode mode) => switch (mode) {
+    FallbackMode.direct => FallbackMode.overseas,
+    FallbackMode.overseas => FallbackMode.proxy,
+    FallbackMode.proxy => FallbackMode.direct,
+  };
   static bool autoFo = true;
   static bool lkReg = true;
   static bool autoHeal = true;
@@ -5196,7 +5222,7 @@ class BlueClashBridge {
         final m = jsonDecode(await f.readAsString());
         if (m is Map) {
           simpleTakeover = true;
-          fbDir = m.containsKey('fbDir') ? (m['fbDir'] == true) : true;
+          fallbackMode = parseFallbackMode(m['fbMode'], m['fbDir']);
           v129DefaultsApplied = m['v129DefaultsApplied'] == true;
           firstSubWizardDone = m['firstSubWizardDone'] == true;
           final savedBg = m['uiCustomBgPath'] is String
@@ -5808,6 +5834,7 @@ class BlueClashBridge {
         jsonEncode(<String, dynamic>{
           'simpleTakeover': simpleTakeover,
           'fbDir': fbDir,
+          'fbMode': fallbackMode.name,
           'v129DefaultsApplied': v129DefaultsApplied,
           'firstSubWizardDone': firstSubWizardDone,
           'uiSkin': BlueSkinController.instance.skin.id.name,
@@ -6253,13 +6280,22 @@ class BlueClashBridge {
         }
       }
     }
-    if (fbDir) {
+    if (fallbackMode == FallbackMode.overseas) {
+      ad('GEOSITE,private,DIRECT');
+      ad('GEOSITE,cn,DIRECT');
+      ad('GEOSITE,geolocation-!cn,$hubGroup');
+      ad('GEOIP,lan,DIRECT,no-resolve');
+      ad('GEOIP,CN,DIRECT');
+      ad('MATCH,$hubGroup');
+    } else if (fallbackMode == FallbackMode.direct) {
       ad('DOMAIN,github.com,$hubGroup');
       ad('DOMAIN,api.github.com,$hubGroup');
       ad('DOMAIN,release-assets.githubusercontent.com,$hubGroup');
       ad('DOMAIN,objects.githubusercontent.com,$hubGroup');
+      ad('MATCH,DIRECT');
+    } else {
+      ad('MATCH,$hubGroup');
     }
-    ad(fbDir ? 'MATCH,DIRECT' : 'MATCH,$hubGroup');
     return out;
   }
 
@@ -8078,7 +8114,8 @@ class BlueClashBridge {
     final hit = blRuntimeMeta[k];
     if (hit != null) return hit;
     final ipCc = lookupIpSync(k);
-    final via = !fbDir;
+    final via =
+        !fbDir && !(fallbackMode == FallbackMode.overseas && ipCc == 'CN');
     final cc = via
         ? ((ipCc.length == 2 && ipCc != 'ANYCAST') ? ipCc : regCode)
         : 'DIRECT';
@@ -8103,9 +8140,11 @@ class BlueClashBridge {
       final ipOnly = bare.split('/').first;
       final cc = lookupIpSync(ipOnly);
       if (cc.length == 2 && cc != 'ANYCAST') {
+        final via =
+            !fbDir && !(fallbackMode == FallbackMode.overseas && cc == 'CN');
         return (
-          country: fbDir ? 'DIRECT' : cc,
-          viaProxy: !fbDir,
+          country: via ? cc : 'DIRECT',
+          viaProxy: via,
           liveBps: r.hits * 128,
         );
       }
@@ -8395,6 +8434,7 @@ class BlueClashBridge {
   static const Set<String> _allowedBackupStateKeys = <String>{
     'simpleTakeover',
     'fbDir',
+    'fbMode',
     'v129DefaultsApplied',
     'firstSubWizardDone',
     'wakeupEnabled',

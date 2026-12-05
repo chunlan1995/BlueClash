@@ -1098,7 +1098,11 @@ extension GuardianCoreExt on GuardianNotifier {
       '',
       false,
       false,
-      _B.fbDir ? '兜底 · 物理直连' : '兜底 · ${_cRl()}',
+      switch (_B.fallbackMode) {
+        FallbackMode.direct => '兜底 · 物理直连',
+        FallbackMode.overseas => '兜底 · 海外代理(${_cRl()})',
+        FallbackMode.proxy => '兜底 · ${_cRl()}',
+      },
       '',
     );
   }

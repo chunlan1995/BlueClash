@@ -20,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/icons/glyph.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
 
 import 'blue_skin.dart';
 import 'blue_skin_paint.dart';
@@ -1341,17 +1342,20 @@ class _SmoothWavePainter extends CustomPainter {
 }
 
 class _SlidingModeSwitch extends StatelessWidget {
-  const _SlidingModeSwitch({
-    required this.isDirect,
-    required this.onSelectDirect,
-  });
-  final bool isDirect;
-  final ValueChanged<bool> onSelectDirect;
+  const _SlidingModeSwitch({required this.mode, required this.onSelect});
+  final FallbackMode mode;
+  final ValueChanged<FallbackMode> onSelect;
+
   @override
   Widget build(BuildContext context) {
     final dk = context.colorScheme.brightness == Brightness.dark;
     final fg = context.colorScheme.onSurface;
     final skin = _sk;
+    const segments = <(FallbackMode, Glyph, String)>[
+      (FallbackMode.proxy, AppGlyphs.split, '代理分流'),
+      (FallbackMode.overseas, AppGlyphs.language, '海外代理'),
+      (FallbackMode.direct, AppGlyphs.verified, '全局直连'),
+    ];
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: _skBg(context, SurfaceLevel.inset),
@@ -1369,19 +1373,20 @@ class _SlidingModeSwitch extends StatelessWidget {
           padding: const EdgeInsets.all(4),
           child: LayoutBuilder(
             builder: (ctx, box) {
-              final halfW = (box.maxWidth - 4) * 0.5;
+              const gap = 4.0;
+              final segW = (box.maxWidth - gap * 2) / 3;
               return Stack(
                 children: <Widget>[
                   TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: isDirect ? 1.0 : 0.0),
+                    tween: Tween<double>(end: mode.index.toDouble()),
                     duration: skin.ms(280),
                     curve: skin.isDefault ? Curves.easeOutCubic : skin.curve,
                     builder: (ctx, t, _) {
                       return Positioned(
-                        left: t * (halfW + 4),
+                        left: t * (segW + gap),
                         top: 0,
                         bottom: 0,
-                        width: halfW,
+                        width: segW,
                         child: DecoratedBox(
                           decoration: ShapeDecoration(
                             gradient: _gPri,
@@ -1401,81 +1406,58 @@ class _SlidingModeSwitch extends StatelessWidget {
                     },
                   ),
                   Row(
-                    spacing: 4,
+                    spacing: gap,
                     children: <Widget>[
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: _hOp,
-                          onTap: () {
-                            if (isDirect) {
-                              HapticFeedback.selectionClick();
-                              onSelectDirect(false);
-                            }
-                          },
-                          child: Center(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 6,
-                              children: <Widget>[
-                                GlyphIcon(
-                                  AppGlyphs.split,
-                                  size: 16.5,
-                                  color: !isDirect
-                                      ? _cWht
-                                      : fg.withValues(alpha: 0.78),
+                      for (final (m, glyph, label) in segments)
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: _hOp,
+                            onTap: () {
+                              if (mode != m) {
+                                HapticFeedback.selectionClick();
+                                onSelect(m);
+                              }
+                            },
+                            child: Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
                                 ),
-                                Text(
-                                  '代理分流',
-                                  style: AppTextStyle.caption1
-                                      .of(context, emphasized: true)
-                                      .copyWith(
-                                        color: !isDirect
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    spacing: 5,
+                                    children: <Widget>[
+                                      GlyphIcon(
+                                        glyph,
+                                        size: 16,
+                                        color: mode == m
                                             ? _cWht
-                                            : fg.withValues(alpha: 0.82),
+                                            : fg.withValues(alpha: 0.78),
+                                        fill:
+                                            mode == m &&
+                                                m == FallbackMode.direct
+                                            ? 1
+                                            : 0,
                                       ),
+                                      Text(
+                                        label,
+                                        style: AppTextStyle.caption1
+                                            .of(context, emphasized: true)
+                                            .copyWith(
+                                              color: mode == m
+                                                  ? _cWht
+                                                  : fg.withValues(alpha: 0.82),
+                                            ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: _hOp,
-                          onTap: () {
-                            if (!isDirect) {
-                              HapticFeedback.selectionClick();
-                              onSelectDirect(true);
-                            }
-                          },
-                          child: Center(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 6,
-                              children: <Widget>[
-                                GlyphIcon(
-                                  AppGlyphs.verified,
-                                  size: 16.5,
-                                  color: isDirect
-                                      ? _cWht
-                                      : fg.withValues(alpha: 0.78),
-                                  fill: isDirect ? 1 : 0,
-                                ),
-                                Text(
-                                  '全局直连',
-                                  style: AppTextStyle.caption1
-                                      .of(context, emphasized: true)
-                                      .copyWith(
-                                        color: isDirect
-                                            ? _cWht
-                                            : fg.withValues(alpha: 0.82),
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ],
@@ -3411,14 +3393,24 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     final dk = _isDk(c);
     Widget? trailing;
     if (_bTab == 0) {
-      final modeLbl = st.fbDir ? '全局直连' : '代理分流 · ${st.reg}';
-      final modeCol = !run ? _cN : (st.fbDir ? _cD : _cP);
+      final modeLbl = switch (st.fbMode) {
+        FallbackMode.direct => '全局直连',
+        FallbackMode.overseas => '海外代理 · ${st.reg}',
+        FallbackMode.proxy => '代理分流 · ${st.reg}',
+      };
+      final modeCol = !run
+          ? _cN
+          : switch (st.fbMode) {
+              FallbackMode.direct => _cD,
+              FallbackMode.overseas => _cB,
+              FallbackMode.proxy => _cP,
+            };
       trailing = ElasticPress(
         child: GestureDetector(
           behavior: _hOp,
           onTap: () {
             HapticFeedback.selectionClick();
-            unawaited(ref.read(guardianProvider.notifier).setFbDir(!st.fbDir));
+            unawaited(ref.read(guardianProvider.notifier).cycleFbMode());
           },
           child: DecoratedBox(
             decoration: _rBox(

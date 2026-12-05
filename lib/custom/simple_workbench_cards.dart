@@ -426,9 +426,13 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                       children: <Widget>[
                                         _txt(
                                           c,
-                                          st.fbDir
-                                              ? '全局直连兜底'
-                                              : '默认出口 · ${_cleanRegName(st.reg)}',
+                                          switch (st.fbMode) {
+                                            FallbackMode.direct => '全局直连兜底',
+                                            FallbackMode.overseas =>
+                                              '海外代理 · ${_cleanRegName(st.reg)}',
+                                            FallbackMode.proxy =>
+                                              '默认出口 · ${_cleanRegName(st.reg)}',
+                                          },
                                           cap: true,
                                           b: true,
                                         ),
@@ -847,17 +851,20 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                     ),
                     _badge(
                       c,
-                      isDirect
-                          ? '全局直连'
-                          : '${st.reg} · ${_cleanRegName(st.reg)}',
+                      switch (st.fbMode) {
+                        FallbackMode.direct => '全局直连',
+                        FallbackMode.overseas => '海外代理 · ${st.reg}',
+                        FallbackMode.proxy =>
+                          '${st.reg} · ${_cleanRegName(st.reg)}',
+                      },
                       isDirect ? _cN : _cB,
                       dot: true,
                     ),
                   ],
                 ),
                 _SlidingModeSwitch(
-                  isDirect: isDirect,
-                  onSelectDirect: (v) => unawaited(ntf.setFbDir(v)),
+                  mode: st.fbMode,
+                  onSelect: (m) => unawaited(ntf.setFbMode(m)),
                 ),
                 AnimatedSize(
                   duration: const Duration(milliseconds: 240),
@@ -908,9 +915,60 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                               ),
                             ),
                           )
-                        : (gridRows.isEmpty
-                              ? DecoratedBox(
-                                  key: const ValueKey<String>('mode_empty'),
+                        : Column(
+                            key: ValueKey<String>('mode_${st.fbMode.name}'),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 10,
+                            children: <Widget>[
+                              if (st.fbMode == FallbackMode.overseas)
+                                DecoratedBox(
+                                  decoration: _blockDeco(c, r: 18),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Row(
+                                      spacing: 10,
+                                      children: <Widget>[
+                                        DecoratedBox(
+                                          decoration: _rBox(
+                                            _cB.withValues(
+                                              alpha: dk ? 0.18 : 0.11,
+                                            ),
+                                            12,
+                                          ),
+                                          child: SizedBox.square(
+                                            dimension: 38,
+                                            child: Center(
+                                              child: GlyphIcon(
+                                                AppGlyphs.language,
+                                                size: 19,
+                                                color: dk ? _cD : _cB,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: _caS,
+                                            spacing: 2,
+                                            children: <Widget>[
+                                              Text(
+                                                '仅非中国大陆走代理出口',
+                                                style: _sC1(c),
+                                              ),
+                                              _txt(
+                                                c,
+                                                '中国大陆与局域网保持直连，海外请求走下方所选出口（${_cleanRegName(st.reg)}）',
+                                                cap: true,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              if (gridRows.isEmpty)
+                                DecoratedBox(
                                   decoration: _blockDeco(c, r: 20),
                                   child: SizedBox(
                                     height: 72,
@@ -920,11 +978,10 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                     ),
                                   ),
                                 )
-                              : Column(
-                                  key: const ValueKey<String>('mode_grid'),
-                                  spacing: 8,
-                                  children: gridRows,
-                                )),
+                              else
+                                Column(spacing: 8, children: gridRows),
+                            ],
+                          ),
                   ),
                 ),
               ],
@@ -8113,6 +8170,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
       }
 
       final updateCard = _updateSettingsCard(c, sysCfg.autoCheckUpdate);
+      final aboutCard = _aboutSettingsCard(c);
       if (isDesktop && hotKeyCard != null) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -8127,19 +8185,18 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 14,
-                    children: <Widget>[backupCard, themeCard],
+                    children: <Widget>[backupCard, themeCard, aboutCard],
                   ),
                 ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 14,
-                    children: <Widget>[updateCard, bootCard],
+                    children: <Widget>[updateCard, bootCard, hotKeyCard],
                   ),
                 ),
               ],
             ),
-            hotKeyCard,
           ],
         );
       }
@@ -8153,6 +8210,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
           themeCard,
           bootCard,
           if (hotKeyCard != null) hotKeyCard,
+          aboutCard,
         ],
       );
     }

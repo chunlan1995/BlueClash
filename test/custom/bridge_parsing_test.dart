@@ -37,7 +37,8 @@ void main() {
       BlueClashBridge.primaryMergedSubId = 0;
       BlueClashBridge.disabledSubIds.clear();
       BlueClashBridge.mergedSubProxies = const <Map<String, dynamic>>[];
-      BlueClashBridge.mergedSubProviders = const <String, Map<String, dynamic>>{};
+      BlueClashBridge.mergedSubProviders =
+          const <String, Map<String, dynamic>>{};
     });
 
     test('strips dangling rule-set references from dns, tun and sub-rules', () {
@@ -168,5 +169,91 @@ void main() {
         expect(mergedNode.containsKey('dialer-proxy'), isFalse);
       },
     );
+  });
+
+  group('FallbackMode overseas proxy & About metadata', () {
+    test(
+      'FallbackMode.overseas keeps CN & private direct and proxies overseas via hubGroup',
+      () {
+        final prev = BlueClashBridge.fallbackMode;
+        addTearDown(() => BlueClashBridge.fallbackMode = prev);
+
+        BlueClashBridge.fallbackMode = FallbackMode.overseas;
+        expect(BlueClashBridge.fbDir, isFalse);
+
+        final rules = BlueClashBridge.simpleRules();
+        const hub = BlueClashBridge.hubGroup;
+        final iPrivate = rules.indexOf('GEOSITE,private,DIRECT');
+        final iCnSite = rules.indexOf('GEOSITE,cn,DIRECT');
+        final iNonCnSite = rules.indexOf('GEOSITE,geolocation-!cn,$hub');
+        final iLanIp = rules.indexOf('GEOIP,lan,DIRECT,no-resolve');
+        final iCnIp = rules.indexOf('GEOIP,CN,DIRECT');
+        final iMatch = rules.lastIndexOf('MATCH,$hub');
+
+        expect(iPrivate, greaterThanOrEqualTo(0));
+        expect(iCnSite, greaterThan(iPrivate));
+        expect(iNonCnSite, greaterThan(iCnSite));
+        expect(iLanIp, greaterThan(iNonCnSite));
+        expect(iCnIp, greaterThan(iLanIp));
+        expect(iMatch, equals(rules.length - 1));
+      },
+    );
+
+    test(
+      'parseFallbackMode and nextFallbackMode handle all 3 modes cleanly',
+      () {
+        expect(
+          BlueClashBridge.parseFallbackMode('overseas', true),
+          FallbackMode.overseas,
+        );
+        expect(
+          BlueClashBridge.parseFallbackMode('proxy', true),
+          FallbackMode.proxy,
+        );
+        expect(
+          BlueClashBridge.parseFallbackMode('direct', false),
+          FallbackMode.direct,
+        );
+        expect(
+          BlueClashBridge.parseFallbackMode(null, false),
+          FallbackMode.proxy,
+        );
+        expect(
+          BlueClashBridge.parseFallbackMode(null, true),
+          FallbackMode.direct,
+        );
+        expect(
+          BlueClashBridge.nextFallbackMode(FallbackMode.direct),
+          FallbackMode.overseas,
+        );
+        expect(
+          BlueClashBridge.nextFallbackMode(FallbackMode.overseas),
+          FallbackMode.proxy,
+        );
+        expect(
+          BlueClashBridge.nextFallbackMode(FallbackMode.proxy),
+          FallbackMode.direct,
+        );
+      },
+    );
+
+    test('About metadata constants carry valid date and GitHub URLs', () {
+      expect(
+        RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(BlueClashBridge.appBuildDate),
+        isTrue,
+      );
+      expect(
+        BlueClashBridge.repoUrl,
+        'https://github.com/chunlan1995/BlueClash',
+      );
+      expect(
+        BlueClashBridge.upstreamRepoUrl,
+        'https://github.com/chen08209/FlClash',
+      );
+      expect(
+        BlueClashBridge.coreRepoUrl,
+        'https://github.com/MetaCubeX/mihomo',
+      );
+    });
   });
 }

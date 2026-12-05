@@ -109,6 +109,8 @@ def main() -> int:
         apply_version_to_pubspec(repo_root / 'pubspec.yaml', ver_str, code)
         bridge_path = repo_root / 'lib' / 'custom' / 'blueclash_bridge.dart'
         if bridge_path.exists():
+            from datetime import datetime, timezone, timedelta
+            build_date = datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d')
             b_text = bridge_path.read_text(encoding='utf-8')
             b_next, b_cnt = re.subn(
                 r"static const String appVersion = '[^']+';",
@@ -116,7 +118,13 @@ def main() -> int:
                 b_text,
                 count=1,
             )
-            if b_cnt == 1:
+            b_next, d_cnt = re.subn(
+                r"static const String appBuildDate = '[^']+';",
+                f"static const String appBuildDate = '{build_date}';",
+                b_next,
+                count=1,
+            )
+            if b_cnt == 1 or d_cnt == 1:
                 bridge_path.write_text(b_next, encoding='utf-8')
         print(f'Applied version: {ver_str}+{code}')
         return 0

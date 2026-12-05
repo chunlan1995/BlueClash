@@ -3412,4 +3412,245 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
       },
     ),
   );
+
+  Future<void> _openExternalLink(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      _showBottomToast('无法打开外部链接，请手动复制访问', 'err');
+    }
+  }
+
+  Widget _aboutSettingsCard(BuildContext c) {
+    final dk = _isDk(c);
+    final ver = BlueUpdater.instance.currentVersionLabel;
+    Widget infoRow(String label, String value, {Color? accent}) => DecoratedBox(
+      decoration: _blockDeco(c, r: 14),
+      child: Padding(
+        padding: _ehv(13, 10),
+        child: Row(
+          mainAxisAlignment: _mSB,
+          spacing: 12,
+          children: <Widget>[
+            _txt(c, label, cap: true),
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: _sC1(c).copyWith(color: accent ?? _fg(c)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    Widget linkRow({
+      required Glyph glyph,
+      required String title,
+      required String subtitle,
+      required String url,
+      Color? accent,
+    }) {
+      final ac = accent ?? (dk ? _cD : _cB);
+      return ElasticPress(
+        child: GestureDetector(
+          behavior: _hOp,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            unawaited(_openExternalLink(url));
+          },
+          child: DecoratedBox(
+            decoration: _blockDeco(c, r: 14),
+            child: Padding(
+              padding: _ehv(13, 10),
+              child: Row(
+                spacing: 10,
+                children: <Widget>[
+                  DecoratedBox(
+                    decoration: _rBox(
+                      ac.withValues(alpha: dk ? 0.16 : 0.10),
+                      10,
+                    ),
+                    child: SizedBox.square(
+                      dimension: 32,
+                      child: Center(
+                        child: GlyphIcon(glyph, size: 15.5, color: ac),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: _caS,
+                      spacing: 2,
+                      children: <Widget>[
+                        Text(title, style: _sC1(c)),
+                        _txt(c, subtitle, cap: true, maxLines: 1),
+                      ],
+                    ),
+                  ),
+                  GestureDetector(
+                    behavior: _hOp,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      unawaited(Clipboard.setData(ClipboardData(text: url)));
+                      _showBottomToast('已复制链接', 'success');
+                    },
+                    child: DecoratedBox(
+                      decoration: _rBox(
+                        _fg(c).withValues(alpha: dk ? 0.08 : 0.05),
+                        8,
+                      ),
+                      child: SizedBox.square(
+                        dimension: 28,
+                        child: Center(
+                          child: GlyphIcon(
+                            AppGlyphs.copy,
+                            size: 13.5,
+                            color: _mu(c),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  GlyphIcon(AppGlyphs.openExternal, size: 15, color: _mu(c)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget contributorChip(String name, String role) => DecoratedBox(
+      decoration: _blockDeco(c, r: 14),
+      child: Padding(
+        padding: _ehv(12, 9),
+        child: Row(
+          spacing: 10,
+          children: <Widget>[
+            DecoratedBox(
+              decoration: _rBox(_cB.withValues(alpha: dk ? 0.18 : 0.10), 10),
+              child: SizedBox.square(
+                dimension: 30,
+                child: Center(
+                  child: GlyphIcon(
+                    AppGlyphs.account,
+                    size: 15,
+                    color: dk ? _cD : _cB,
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: _caS,
+                spacing: 1,
+                children: <Widget>[
+                  Text(name, style: _sC1(c)),
+                  _txt(c, role, cap: true),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return DecoratedBox(
+      decoration: _cardDeco(c),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: <Widget>[
+            Row(
+              spacing: 12,
+              children: <Widget>[
+                DecoratedBox(
+                  decoration: _rBox(_blockBg(c), 14),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Image.asset(
+                      'assets/images/icon.png',
+                      width: 34,
+                      height: 34,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: _caS,
+                    spacing: 2,
+                    children: <Widget>[
+                      Row(
+                        spacing: 7,
+                        children: <Widget>[
+                          Text('关于 ${_FB.brandName}', style: _sSb(c)),
+                          _badge(c, ver, _cB),
+                          _badge(c, 'GPL-3.0', _cN),
+                        ],
+                      ),
+                      _txt(
+                        c,
+                        '基于 Clash.Meta (mihomo) 内核的跨平台智能分流客户端',
+                        cap: true,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            infoRow('当前版本', ver, accent: dk ? _cD : _cB),
+            infoRow('版本日期', _FB.appBuildDate),
+            infoRow('开源协议', 'GNU General Public License v3.0'),
+            infoRow('代理内核', 'Clash.Meta / mihomo'),
+            linkRow(
+              glyph: AppGlyphs.code,
+              title: 'GitHub 仓库',
+              subtitle: _FB.repoUrl,
+              url: _FB.repoUrl,
+              accent: _cB,
+            ),
+            linkRow(
+              glyph: AppGlyphs.split,
+              title: 'Fork 来源 · FlClash',
+              subtitle: _FB.upstreamRepoUrl,
+              url: _FB.upstreamRepoUrl,
+              accent: _cP,
+            ),
+            linkRow(
+              glyph: AppGlyphs.cpu,
+              title: '核心引擎 · MetaCubeX / mihomo',
+              subtitle: _FB.coreRepoUrl,
+              url: _FB.coreRepoUrl,
+              accent: _cD,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text('贡献者与致谢', style: _sC1(c)),
+            ),
+            contributorChip(
+              'Bluejiang (@chunlan1995)',
+              'BlueClash 独立分支维护 · 智能分流、主题换肤与自动更新',
+            ),
+            contributorChip(
+              'FlClash Contributors',
+              '上游开源项目作者与社区贡献者（原始跨平台架构与 Flutter 基础）',
+            ),
+            contributorChip(
+              'MetaCubeX Team',
+              'mihomo (Clash.Meta) 代理核心与规则引擎维护团队',
+            ),
+            contributorChip('June2 · Arue', '上游项目视觉与图标设计致谢'),
+          ],
+        ),
+      ),
+    );
+  }
 }
