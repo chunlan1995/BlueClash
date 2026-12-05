@@ -1396,6 +1396,553 @@ void paintSkinBackdrop(
         (w * h / 3600).round().clamp(50, 420),
         29,
       );
+    case BlueSkinId.cinnamoroll:
+      c.drawRect(
+        full,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset.zero,
+            Offset(0, h),
+            dark
+                ? const <Color>[
+                    Color(0xFF101C2B),
+                    Color(0xFF16263A),
+                    Color(0xFF1B2E45),
+                  ]
+                : const <Color>[
+                    Color(0xFFCDEAFF),
+                    Color(0xFFE7F5FF),
+                    Color(0xFFF8FCFF),
+                  ],
+            const <double>[0, 0.55, 1],
+          ),
+      );
+      final cloudCol = dark ? const Color(0x1C9ED8FF) : const Color(0xCCFFFFFF);
+      for (final (cx, cy, cr) in <(double, double, double)>[
+        (w * 0.16, h * 0.18, short * 0.14),
+        (w * 0.24, h * 0.16, short * 0.18),
+        (w * 0.34, h * 0.19, short * 0.13),
+        (w * 0.72, h * 0.84, short * 0.17),
+        (w * 0.83, h * 0.8, short * 0.22),
+        (w * 0.94, h * 0.85, short * 0.15),
+      ]) {
+        c.drawCircle(Offset(cx, cy), cr, Paint()..color = cloudCol);
+      }
+      final earPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..color = dark ? const Color(0x2E8BD3FF) : const Color(0x475DB7F0);
+      final ex = w * 0.82, ey = h * 0.24, er = short * 0.085;
+      c.drawOval(
+        Rect.fromCenter(
+          center: Offset(ex, ey),
+          width: er * 1.9,
+          height: er * 1.35,
+        ),
+        earPaint,
+      );
+      c.drawOval(
+        Rect.fromCenter(
+          center: Offset(ex - er * 1.45, ey + er * 0.25),
+          width: er * 1.35,
+          height: er * 0.72,
+        ),
+        earPaint,
+      );
+      c.drawOval(
+        Rect.fromCenter(
+          center: Offset(ex + er * 1.45, ey + er * 0.25),
+          width: er * 1.35,
+          height: er * 0.72,
+        ),
+        earPaint,
+      );
+      final cheek = Paint()
+        ..color = dark ? const Color(0x38FFA6C1) : const Color(0x59FFA6C1);
+      c.drawCircle(Offset(ex - er * 0.45, ey + er * 0.18), er * 0.16, cheek);
+      c.drawCircle(Offset(ex + er * 0.45, ey + er * 0.18), er * 0.16, cheek);
+    case BlueSkinId.melody:
+      c.drawRect(
+        full,
+        Paint()
+          ..color = dark ? const Color(0xFF21121A) : const Color(0xFFFFEDF3),
+      );
+      final stripe = Paint()
+        ..color = dark ? const Color(0x14FF8DB0) : const Color(0x52FFD1E2);
+      for (var x = 0.0; x < w; x += 28) {
+        c.drawRect(Rect.fromLTWH(x, 0, 12, h), stripe);
+      }
+      final lace = Paint()
+        ..color = dark ? const Color(0x24FF96B4) : const Color(0xD9FFFFFF);
+      for (var x = 0.0; x < w + 24; x += 26) {
+        c.drawCircle(Offset(x, 4), 13, lace);
+      }
+      final bowC = Offset(w * 0.82, h * 0.22);
+      final br = short * 0.08;
+      final bowP = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..color = dark ? const Color(0x38FF8DB0) : const Color(0x52E85D8A);
+      final leftWing = Path()
+        ..moveTo(bowC.dx, bowC.dy)
+        ..quadraticBezierTo(
+          bowC.dx - br * 1.2,
+          bowC.dy - br * 0.85,
+          bowC.dx - br * 1.3,
+          bowC.dy,
+        )
+        ..quadraticBezierTo(
+          bowC.dx - br * 1.2,
+          bowC.dy + br * 0.85,
+          bowC.dx,
+          bowC.dy,
+        )
+        ..close();
+      final rightWing = Path()
+        ..moveTo(bowC.dx, bowC.dy)
+        ..quadraticBezierTo(
+          bowC.dx + br * 1.2,
+          bowC.dy - br * 0.85,
+          bowC.dx + br * 1.3,
+          bowC.dy,
+        )
+        ..quadraticBezierTo(
+          bowC.dx + br * 1.2,
+          bowC.dy + br * 0.85,
+          bowC.dx,
+          bowC.dy,
+        )
+        ..close();
+      c.drawPath(leftWing, bowP);
+      c.drawPath(rightWing, bowP);
+      c.drawCircle(bowC, br * 0.26, bowP);
+    case BlueSkinId.kuromi:
+      c.drawRect(
+        full,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset.zero,
+            Offset(w, h),
+            const <Color>[
+              Color(0xFF120C1B),
+              Color(0xFF1D132B),
+              Color(0xFF140D1F),
+            ],
+            const <double>[0, 0.5, 1],
+          ),
+      );
+      final argyle = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = const Color(0x1EC68BFF);
+      const step = 44.0;
+      for (var y = -step; y < h + step; y += step) {
+        for (var x = -step; x < w + step; x += step) {
+          final d = Path()
+            ..moveTo(x, y - step * 0.45)
+            ..lineTo(x + step * 0.45, y)
+            ..lineTo(x, y + step * 0.45)
+            ..lineTo(x - step * 0.45, y)
+            ..close();
+          c.drawPath(d, argyle);
+        }
+      }
+      _radial(
+        c,
+        Offset(w * 0.82, h * 0.18),
+        short * 0.42,
+        const Color(0x36FF5CA8),
+      );
+      _radial(
+        c,
+        Offset(w * 0.18, h * 0.84),
+        short * 0.44,
+        const Color(0x30B46BFF),
+      );
+      final kc = Offset(w * 0.8, h * 0.78);
+      final kr = short * 0.1;
+      final jester = Path()
+        ..moveTo(kc.dx - kr * 1.1, kc.dy + kr * 0.4)
+        ..lineTo(kc.dx - kr * 0.7, kc.dy - kr * 1.0)
+        ..lineTo(kc.dx, kc.dy - kr * 0.25)
+        ..lineTo(kc.dx + kr * 0.7, kc.dy - kr * 1.0)
+        ..lineTo(kc.dx + kr * 1.1, kc.dy + kr * 0.4)
+        ..close();
+      c.drawPath(
+        jester,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = const Color(0x47FF5CA8),
+      );
+      c.drawCircle(
+        Offset(kc.dx - kr * 0.7, kc.dy - kr * 1.0),
+        kr * 0.18,
+        Paint()..color = const Color(0x59FF5CA8),
+      );
+      c.drawCircle(
+        Offset(kc.dx + kr * 0.7, kc.dy - kr * 1.0),
+        kr * 0.18,
+        Paint()..color = const Color(0x59FF5CA8),
+      );
+    case BlueSkinId.pompompurin:
+      c.drawRect(
+        full,
+        Paint()
+          ..color = dark ? const Color(0xFF21180F) : const Color(0xFFFFF5D4),
+      );
+      final ging = Paint()
+        ..color = dark ? const Color(0x14F5B82E) : const Color(0x29F5B82E);
+      for (var x = 0.0; x < w; x += 36) {
+        c.drawRect(Rect.fromLTWH(x, 0, 18, h), ging);
+      }
+      for (var y = 0.0; y < h; y += 36) {
+        c.drawRect(Rect.fromLTWH(0, y, w, 18), ging);
+      }
+      final drip = Path()
+        ..moveTo(0, 0)
+        ..lineTo(w, 0);
+      final dripY = math.min(34.0, h * 0.12);
+      drip.lineTo(w, dripY);
+      for (var x = w; x > -40; x -= 48) {
+        drip.quadraticBezierTo(x - 12, dripY + 18, x - 24, dripY + 2);
+        drip.quadraticBezierTo(x - 36, dripY - 6, x - 48, dripY + 6);
+      }
+      drip.close();
+      c.drawPath(
+        drip,
+        Paint()
+          ..color = dark ? const Color(0x597A4424) : const Color(0x3D8C4E27),
+      );
+      final bc = Offset(w * 0.82, h * 0.24);
+      final br = short * 0.09;
+      final bp = Paint()
+        ..color = dark ? const Color(0x38F5B82E) : const Color(0x3D7A4424);
+      c.drawOval(
+        Rect.fromCenter(center: bc, width: br * 2.1, height: br * 0.9),
+        bp,
+      );
+      c.drawRect(
+        Rect.fromCenter(
+          center: Offset(bc.dx, bc.dy - br * 0.52),
+          width: br * 0.18,
+          height: br * 0.36,
+        ),
+        bp,
+      );
+    case BlueSkinId.paladin:
+      c.drawRect(
+        full,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset.zero,
+            Offset(0, h),
+            dark
+                ? const <Color>[
+                    Color(0xFF0C1519),
+                    Color(0xFF132227),
+                    Color(0xFF0D191E),
+                  ]
+                : const <Color>[
+                    Color(0xFFE7DFCE),
+                    Color(0xFFF3EEE2),
+                    Color(0xFFE5ECE6),
+                  ],
+            const <double>[0, 0.55, 1],
+          ),
+      );
+      final mtn1 = Path()
+        ..moveTo(0, h * 0.72)
+        ..quadraticBezierTo(w * 0.22, h * 0.5, w * 0.48, h * 0.68)
+        ..quadraticBezierTo(w * 0.76, h * 0.46, w, h * 0.64)
+        ..lineTo(w, h)
+        ..lineTo(0, h)
+        ..close();
+      c.drawPath(
+        mtn1,
+        Paint()
+          ..color = dark ? const Color(0x33237A6E) : const Color(0x29237A6E),
+      );
+      final mtn2 = Path()
+        ..moveTo(0, h * 0.82)
+        ..quadraticBezierTo(w * 0.34, h * 0.64, w * 0.66, h * 0.8)
+        ..quadraticBezierTo(w * 0.86, h * 0.7, w, h * 0.78)
+        ..lineTo(w, h)
+        ..lineTo(0, h)
+        ..close();
+      c.drawPath(
+        mtn2,
+        Paint()
+          ..color = dark ? const Color(0x47174B45) : const Color(0x381D5E55),
+      );
+      final ring = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = dark ? const Color(0x38D4AC62) : const Color(0x42B88438);
+      final rc = Offset(w * 0.78, h * 0.26);
+      c.drawCircle(rc, short * 0.16, ring);
+      c.drawCircle(rc, short * 0.115, ring);
+      final sword = Path()
+        ..moveTo(w * 0.12, h * 0.34)
+        ..quadraticBezierTo(w * 0.48, h * 0.16, w * 0.86, h * 0.28);
+      c.drawPath(
+        sword,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2
+          ..color = dark ? const Color(0x4D56C9B5) : const Color(0x47237A6E),
+      );
+    case BlueSkinId.rct:
+      c.drawRect(
+        full,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset.zero,
+            Offset(0, h),
+            const <Color>[Color(0xFF5D9A52), Color(0xFF477E3F)],
+          ),
+      );
+      final grid = Paint()
+        ..color = const Color(0x2B254A20)
+        ..strokeWidth = 1;
+      const iso = 36.0;
+      for (var x = -h; x < w + h; x += iso) {
+        c.drawLine(Offset(x, 0), Offset(x + h * 0.9, h), grid);
+        c.drawLine(Offset(x, 0), Offset(x - h * 0.9, h), grid);
+      }
+      final track = Path()
+        ..moveTo(-10, h * 0.74)
+        ..cubicTo(w * 0.2, h * 0.74, w * 0.28, h * 0.22, w * 0.46, h * 0.34)
+        ..cubicTo(w * 0.62, h * 0.44, w * 0.7, h * 0.76, w * 0.84, h * 0.56)
+        ..quadraticBezierTo(w * 0.94, h * 0.44, w + 10, h * 0.62);
+      final pillar = Paint()
+        ..color = const Color(0x66D5DAD0)
+        ..strokeWidth = 2.4;
+      for (final (px, py) in <(double, double)>[
+        (w * 0.28, h * 0.42),
+        (w * 0.44, h * 0.34),
+        (w * 0.58, h * 0.48),
+        (w * 0.84, h * 0.56),
+      ]) {
+        c.drawLine(Offset(px, py), Offset(px, h), pillar);
+      }
+      c.drawPath(
+        track,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 7
+          ..color = const Color(0xB3FFFFFF),
+      );
+      c.drawPath(
+        track,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.6
+          ..color = const Color(0xD9D93829),
+      );
+      final fw = Offset(w * 0.16, h * 0.26);
+      final fwr = short * 0.13;
+      final fwp = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = const Color(0x88F2B705);
+      c.drawCircle(fw, fwr, fwp);
+      for (var i = 0; i < 8; i++) {
+        final a = i * math.pi / 4;
+        c.drawLine(
+          fw,
+          Offset(fw.dx + math.cos(a) * fwr, fw.dy + math.sin(a) * fwr),
+          fwp,
+        );
+      }
+    case BlueSkinId.minecraft:
+      c.drawRect(
+        full,
+        Paint()
+          ..color = dark ? const Color(0xFF1B1F24) : const Color(0xFF83C2EE),
+      );
+      final cell = (short * 0.055).clamp(16.0, 28.0);
+      final grassY = h * 0.72;
+      final dirtY = grassY + cell;
+      final cols = (w / cell).ceil() + 1;
+      final rows = ((h - grassY) / cell).ceil() + 1;
+      for (var r = 0; r < rows; r++) {
+        for (var col = 0; col < cols; col++) {
+          final seed = (r * 31 + col * 17) % 11;
+          Color tile;
+          if (r == 0) {
+            tile = seed < 4
+                ? const Color(0xFF5D9B3A)
+                : (seed < 8
+                      ? const Color(0xFF4F8930)
+                      : const Color(0xFF6BB045));
+          } else if (r < 3) {
+            tile = seed < 5
+                ? const Color(0xFF866043)
+                : (seed < 9
+                      ? const Color(0xFF77543A)
+                      : const Color(0xFF966D4D));
+          } else {
+            tile = seed == 10
+                ? const Color(0xFF3FE0D0)
+                : (seed < 5
+                      ? const Color(0xFF6B6F73)
+                      : const Color(0xFF595D61));
+          }
+          c.drawRect(
+            Rect.fromLTWH(
+              col * cell,
+              grassY + r * cell,
+              cell + 0.5,
+              cell + 0.5,
+            ),
+            Paint()..color = dark ? tile.withValues(alpha: 0.45) : tile,
+          );
+        }
+      }
+      if (dirtY < h) {
+        c.drawRect(
+          Rect.fromLTWH(0, grassY, w, 3),
+          Paint()..color = const Color(0x552A4D18),
+        );
+      }
+    case BlueSkinId.zelda:
+      c.drawRect(
+        full,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset.zero,
+            Offset(w, h),
+            const <Color>[
+              Color(0xFF0E141B),
+              Color(0xFF151E28),
+              Color(0xFF0D131A),
+            ],
+            const <double>[0, 0.5, 1],
+          ),
+      );
+      _radial(
+        c,
+        Offset(w * 0.5, h * 0.36),
+        short * 0.48,
+        const Color(0x2638C9FF),
+      );
+      final rune = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = const Color(0x3838C9FF);
+      final gold = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = const Color(0x4DD4AF5A);
+      final zc = Offset(w * 0.78, h * 0.28);
+      final zr = short * 0.16;
+      c.drawCircle(zc, zr, rune);
+      c.drawCircle(zc, zr * 0.68, gold);
+      final triR = short * 0.095;
+      final tc = Offset(w * 0.2, h * 0.76);
+      void tri(Offset top, double side) {
+        final th = side * 0.866;
+        final p = Path()
+          ..moveTo(top.dx, top.dy)
+          ..lineTo(top.dx - side / 2, top.dy + th)
+          ..lineTo(top.dx + side / 2, top.dy + th)
+          ..close();
+        c.drawPath(p, gold);
+      }
+      tri(Offset(tc.dx, tc.dy - triR), triR);
+      tri(Offset(tc.dx - triR / 2, tc.dy - triR + triR * 0.866), triR);
+      tri(Offset(tc.dx + triR / 2, tc.dy - triR + triR * 0.866), triR);
+    case BlueSkinId.pokemon:
+      c.drawRect(
+        full,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset.zero,
+            Offset(0, h),
+            dark
+                ? const <Color>[Color(0xFF141822), Color(0xFF1C2233)]
+                : const <Color>[Color(0xFFF6F8FC), Color(0xFFE9EFF8)],
+          ),
+      );
+      final pc = Offset(w * 0.82, h * 0.76);
+      final pr = short * 0.26;
+      final lineP = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = dark ? const Color(0x26FFCB05) : const Color(0x242A75BB);
+      c.drawArc(
+        Rect.fromCircle(center: pc, radius: pr),
+        math.pi,
+        math.pi,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.5
+          ..color = dark ? const Color(0x38FF5E57) : const Color(0x2EE03434),
+      );
+      c.drawCircle(pc, pr, lineP);
+      c.drawLine(
+        Offset(pc.dx - pr, pc.dy),
+        Offset(pc.dx - pr * 0.28, pc.dy),
+        lineP,
+      );
+      c.drawLine(
+        Offset(pc.dx + pr * 0.28, pc.dy),
+        Offset(pc.dx + pr, pc.dy),
+        lineP,
+      );
+      c.drawCircle(pc, pr * 0.28, lineP);
+      c.drawCircle(pc, pr * 0.13, lineP);
+    case BlueSkinId.animalcrossing:
+      c.drawRect(
+        full,
+        Paint()
+          ..color = dark ? const Color(0xFF17221E) : const Color(0xFFF9F2DE),
+      );
+      final dotP = Paint()
+        ..color = dark ? const Color(0x1F5AD4A1) : const Color(0x2EC88A55);
+      for (var y = 16.0; y < h; y += 26) {
+        for (var x = 16.0; x < w; x += 26) {
+          c.drawCircle(Offset(x, y), 1.6, dotP);
+        }
+      }
+      final wave1 = Path()
+        ..moveTo(0, h * 0.84)
+        ..quadraticBezierTo(w * 0.25, h * 0.76, w * 0.5, h * 0.84)
+        ..quadraticBezierTo(w * 0.75, h * 0.92, w, h * 0.82)
+        ..lineTo(w, h)
+        ..lineTo(0, h)
+        ..close();
+      c.drawPath(
+        wave1,
+        Paint()
+          ..color = dark ? const Color(0x265AD4A1) : const Color(0x3336B37E),
+      );
+      final lc = Offset(w * 0.82, h * 0.22);
+      final lr = short * 0.095;
+      final leaf = Path()
+        ..moveTo(lc.dx - lr * 0.8, lc.dy + lr * 0.6)
+        ..quadraticBezierTo(
+          lc.dx - lr * 0.7,
+          lc.dy - lr * 0.8,
+          lc.dx + lr * 0.9,
+          lc.dy - lr * 0.7,
+        )
+        ..quadraticBezierTo(
+          lc.dx + lr * 0.8,
+          lc.dy + lr * 0.8,
+          lc.dx - lr * 0.8,
+          lc.dy + lr * 0.6,
+        )
+        ..close();
+      c.drawPath(
+        leaf,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2
+          ..color = dark ? const Color(0x475AD4A1) : const Color(0x4D2EA374),
+      );
     case BlueSkinId.aurora:
       c.drawRect(full, Paint()..color = page);
   }
@@ -1593,6 +2140,157 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
                   .withValues(alpha: a);
           c.drawRect(Rect.fromLTWH(i * col + 5, y, gw, 8), cell);
         }
+      }
+    case BlueSkinId.cinnamoroll:
+      for (var i = 0; i < 4; i++) {
+        final x = ((t * (0.9 + i * 0.3) + i * 0.27) % 1.0) * (w + 160) - 80;
+        final y = h * (0.14 + (i % 3) * 0.28) + math.sin(t * tau * 2 + i) * 6;
+        final r = short * (0.045 + (i % 2) * 0.02);
+        c.drawCircle(
+          Offset(x, y),
+          r,
+          Paint()
+            ..color = dark ? const Color(0x1E8BD3FF) : const Color(0x88FFFFFF),
+        );
+        c.drawCircle(
+          Offset(x + r * 0.8, y + r * 0.15),
+          r * 0.72,
+          Paint()
+            ..color = dark ? const Color(0x1E8BD3FF) : const Color(0x88FFFFFF),
+        );
+      }
+    case BlueSkinId.melody:
+      for (var i = 0; i < 6; i++) {
+        final seed = (i * 41) % 23;
+        final prog = (t * (1.2 + i % 2) + seed / 23.0) % 1.0;
+        final x = w * ((0.12 + i * 0.16 + math.sin(prog * tau) * 0.04) % 1.0);
+        final y = h * prog;
+        final r = 3.5 + (i % 3) * 1.5;
+        c.drawCircle(
+          Offset(x, y),
+          r,
+          Paint()
+            ..color =
+                (i.isEven ? const Color(0xFFFF8DB0) : const Color(0xFFFFFFFF))
+                    .withValues(alpha: dark ? 0.24 : 0.48),
+        );
+      }
+    case BlueSkinId.kuromi:
+      for (var i = 0; i < 7; i++) {
+        final a = t * tau * (1 + i % 2) + i * 1.1;
+        final x = w * (0.14 + (i * 0.13) % 0.76) + math.cos(a) * 10;
+        final y = h * (0.18 + (i * 0.19) % 0.68) + math.sin(a) * 8;
+        final sz = 4.0 + (i % 3) * 1.6;
+        final d = Path()
+          ..moveTo(x, y - sz)
+          ..lineTo(x + sz, y)
+          ..lineTo(x, y + sz)
+          ..lineTo(x - sz, y)
+          ..close();
+        c.drawPath(
+          d,
+          Paint()
+            ..color =
+                (i.isEven ? const Color(0xFFFF5CA8) : const Color(0xFFC68BFF))
+                    .withValues(alpha: 0.32 + 0.18 * math.sin(a * 2)),
+        );
+      }
+    case BlueSkinId.pompompurin:
+      for (var i = 0; i < 5; i++) {
+        final a = t * tau + i * 1.3;
+        final x = w * (0.15 + i * 0.17);
+        final y = h * (0.24 + (i % 3) * 0.25) + math.sin(a * 2) * 8;
+        _radial(
+          c,
+          Offset(x, y),
+          short * 0.07,
+          dark ? const Color(0x28F5B82E) : const Color(0x3DF5B82E),
+        );
+      }
+    case BlueSkinId.paladin:
+      for (var i = 0; i < 6; i++) {
+        final prog = (t * (1.2 + (i % 3) * 0.5) + i * 0.17) % 1.0;
+        final x = w * (0.1 + i * 0.15) + math.sin(prog * tau) * 14;
+        final y = h * (0.95 - prog * 0.9);
+        _radial(
+          c,
+          Offset(x, y),
+          short * 0.045,
+          dark ? const Color(0x4756C9B5) : const Color(0x3D237A6E),
+        );
+      }
+    case BlueSkinId.rct:
+      final prog = (t * 4) % 1.0;
+      final cx = -10 + (w + 20) * prog;
+      for (var k = 0; k < 3; k++) {
+        final kx = cx - k * 12;
+        final ky = h * (0.54 - 0.18 * math.sin((prog - k * 0.025) * tau));
+        c.drawRect(
+          Rect.fromCenter(center: Offset(kx, ky), width: 9, height: 6),
+          Paint()
+            ..color = k == 0
+                ? const Color(0xFFF2B705)
+                : const Color(0xFFD93829),
+        );
+      }
+    case BlueSkinId.minecraft:
+      for (var i = 0; i < 3; i++) {
+        final x = ((t * (0.8 + i * 0.25) + i * 0.34) % 1.0) * (w + 180) - 90;
+        final y = h * (0.12 + i * 0.11);
+        c.drawRect(
+          Rect.fromLTWH(x, y, 56 + i * 14.0, 14),
+          Paint()
+            ..color = dark ? const Color(0x1EFFFFFF) : const Color(0xCCFFFFFF),
+        );
+      }
+    case BlueSkinId.zelda:
+      final pulse = 0.5 + 0.5 * math.sin(t * tau * 3);
+      final zc = Offset(w * 0.78, h * 0.28);
+      final zr = short * (0.16 + 0.03 * pulse);
+      c.drawCircle(
+        zc,
+        zr,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..color = const Color(
+            0xFF38C9FF,
+          ).withValues(alpha: 0.22 + 0.24 * pulse),
+      );
+      for (var i = 0; i < 5; i++) {
+        final prog = (t * 1.6 + i * 0.2) % 1.0;
+        c.drawCircle(
+          Offset(w * (0.18 + i * 0.16), h * (0.92 - prog * 0.82)),
+          2.2,
+          Paint()..color = const Color(0x6638C9FF),
+        );
+      }
+    case BlueSkinId.pokemon:
+      for (var i = 0; i < 5; i++) {
+        final a = t * tau * 2 + i * 1.25;
+        final x = w * (0.14 + i * 0.18) + math.cos(a) * 12;
+        final y = h * (0.2 + (i % 3) * 0.26) + math.sin(a) * 10;
+        c.drawCircle(
+          Offset(x, y),
+          3.2,
+          Paint()
+            ..color =
+                (i.isEven ? const Color(0xFFFFCB05) : const Color(0xFFE03434))
+                    .withValues(alpha: dark ? 0.35 : 0.4),
+        );
+      }
+    case BlueSkinId.animalcrossing:
+      for (var i = 0; i < 5; i++) {
+        final prog = (t * 1.1 + i * 0.21) % 1.0;
+        final x = w * ((0.1 + i * 0.19 + math.sin(prog * tau) * 0.04) % 1.0);
+        final y = h * prog;
+        c.drawOval(
+          Rect.fromCenter(center: Offset(x, y), width: 9, height: 5),
+          Paint()
+            ..color = (dark
+                ? const Color(0x475AD4A1)
+                : const Color(0x4D2EA374)),
+        );
       }
     default:
       break;
@@ -1890,44 +2588,59 @@ class SkinThumb extends StatelessWidget {
   );
 }
 
-Color skinOrbInk(BlueSkin skin, {required bool running, required bool busy}) =>
-    switch (skin.id) {
-      BlueSkinId.win95 ||
-      BlueSkinId.win98 ||
-      BlueSkinId.platinum => running ? _white : _black,
-      BlueSkinId.dos => running ? _black : _white,
-      BlueSkinId.terminal =>
-        running ? const Color(0xFF001A08) : const Color(0xFF33FF66),
-      BlueSkinId.gameboy => const Color(0xFF9BBC0F),
-      BlueSkinId.win10 =>
-        running ? _white : skin.primaryFor(BlueSkinController.instance.dark),
-      BlueSkinId.win11 => running ? skin.onPrimary : skin.primary,
-      BlueSkinId.material =>
-        running
-            ? (BlueSkinController.instance.dark
-                  ? const Color(0xFF381E72)
-                  : _white)
-            : skin.primaryFor(BlueSkinController.instance.dark),
-      BlueSkinId.steampunk =>
-        running ? const Color(0xFF1C1006) : const Color(0xFFF5D89E),
-      BlueSkinId.blueprint =>
-        running ? const Color(0xFF072B59) : const Color(0xFFF4F9FF),
-      BlueSkinId.sakura =>
-        running ? _white : skin.primaryFor(BlueSkinController.instance.dark),
-      BlueSkinId.eink =>
-        running ? const Color(0xFFF7F6F2) : const Color(0xFF111111),
-      BlueSkinId.classical =>
-        running ? const Color(0xFF4A3410) : const Color(0xFF7A6A50),
-      BlueSkinId.inkwash =>
-        running ? const Color(0xFFF6F2E8) : const Color(0xFFC23B22),
-      BlueSkinId.cyberpunk =>
-        busy
-            ? const Color(0xFFFCEE0A)
-            : (running ? const Color(0xFF00F0FF) : const Color(0xFF8C9BC8)),
-      BlueSkinId.vaporwave =>
-        running ? const Color(0xFF2A0A3A) : const Color(0xFFFFF0FB),
-      _ => _white,
-    };
+Color skinOrbInk(
+  BlueSkin skin, {
+  required bool running,
+  required bool busy,
+}) => switch (skin.id) {
+  BlueSkinId.win95 ||
+  BlueSkinId.win98 ||
+  BlueSkinId.platinum => running ? _white : _black,
+  BlueSkinId.dos => running ? _black : _white,
+  BlueSkinId.terminal =>
+    running ? const Color(0xFF001A08) : const Color(0xFF33FF66),
+  BlueSkinId.gameboy => const Color(0xFF9BBC0F),
+  BlueSkinId.win10 =>
+    running ? _white : skin.primaryFor(BlueSkinController.instance.dark),
+  BlueSkinId.win11 => running ? skin.onPrimary : skin.primary,
+  BlueSkinId.material =>
+    running
+        ? (BlueSkinController.instance.dark ? const Color(0xFF381E72) : _white)
+        : skin.primaryFor(BlueSkinController.instance.dark),
+  BlueSkinId.steampunk =>
+    running ? const Color(0xFF1C1006) : const Color(0xFFF5D89E),
+  BlueSkinId.blueprint =>
+    running ? const Color(0xFF072B59) : const Color(0xFFF4F9FF),
+  BlueSkinId.sakura =>
+    running ? _white : skin.primaryFor(BlueSkinController.instance.dark),
+  BlueSkinId.eink =>
+    running ? const Color(0xFFF7F6F2) : const Color(0xFF111111),
+  BlueSkinId.classical =>
+    running ? const Color(0xFF4A3410) : const Color(0xFF7A6A50),
+  BlueSkinId.inkwash =>
+    running ? const Color(0xFFF6F2E8) : const Color(0xFFC23B22),
+  BlueSkinId.cyberpunk =>
+    busy
+        ? const Color(0xFFFCEE0A)
+        : (running ? const Color(0xFF00F0FF) : const Color(0xFF8C9BC8)),
+  BlueSkinId.vaporwave =>
+    running ? const Color(0xFF2A0A3A) : const Color(0xFFFFF0FB),
+  BlueSkinId.cinnamoroll || BlueSkinId.melody || BlueSkinId.animalcrossing =>
+    running ? _white : skin.primaryFor(BlueSkinController.instance.dark),
+  BlueSkinId.kuromi =>
+    running ? const Color(0xFF170E24) : const Color(0xFFFF5CA8),
+  BlueSkinId.pompompurin =>
+    running ? const Color(0xFFFFFBF0) : const Color(0xFF7A4424),
+  BlueSkinId.paladin =>
+    running ? const Color(0xFFF7F3E8) : const Color(0xFFD4AC62),
+  BlueSkinId.rct => running ? _white : const Color(0xFF182118),
+  BlueSkinId.minecraft => _white,
+  BlueSkinId.zelda =>
+    running ? const Color(0xFF0A141E) : const Color(0xFF38C9FF),
+  BlueSkinId.pokemon =>
+    running ? const Color(0xFF1B2430) : const Color(0xFFE03434),
+  _ => _white,
+};
 
 class SkinOrbPainter extends CustomPainter {
   const SkinOrbPainter({
@@ -1988,6 +2701,26 @@ class SkinOrbPainter extends CustomPainter {
         _wax(canvas, c, r);
       case BlueSkinId.inkwash:
         _seal(canvas, c, r);
+      case BlueSkinId.cinnamoroll:
+        _cloudOrb(canvas, c, r);
+      case BlueSkinId.melody:
+        _blossom(canvas, c, r);
+      case BlueSkinId.kuromi:
+        _kuromiOrb(canvas, c, r);
+      case BlueSkinId.pompompurin:
+        _puddingOrb(canvas, c, r);
+      case BlueSkinId.paladin:
+        _jadeOrb(canvas, c, r);
+      case BlueSkinId.rct:
+        _coasterOrb(canvas, c, r);
+      case BlueSkinId.minecraft:
+        _mcBlockOrb(canvas, c, r);
+      case BlueSkinId.zelda:
+        _sheikahOrb(canvas, c, r);
+      case BlueSkinId.pokemon:
+        _pokeballOrb(canvas, c, r);
+      case BlueSkinId.animalcrossing:
+        _leafOrb(canvas, c, r);
       case BlueSkinId.aurora || BlueSkinId.glass:
         break;
     }
@@ -2776,6 +3509,263 @@ class SkinOrbPainter extends CustomPainter {
           ..color = ink,
       );
     }
+  }
+
+  void _cloudOrb(Canvas c, Offset o, double r) {
+    final dk = BlueSkinController.instance.dark;
+    final rad = r * 0.78;
+    final path = _scallop(o, rad, 0.09, 8);
+    final cols = running
+        ? const <Color>[Color(0xFF8BD3FF), Color(0xFF4AA8EC)]
+        : (dk
+              ? const <Color>[Color(0xFF233852), Color(0xFF172638)]
+              : const <Color>[Color(0xFFFFFFFF), Color(0xFFDDF1FF)]);
+    c.drawPath(
+      path,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          o - Offset(rad * 0.2, rad * 0.25),
+          rad * 1.35,
+          cols,
+        ),
+    );
+    c.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = skin.primaryFor(dk).withValues(alpha: 0.72),
+    );
+  }
+
+  void _kuromiOrb(Canvas c, Offset o, double r) {
+    final rad = r * 0.78;
+    final body = running
+        ? const <Color>[Color(0xFFFF5CA8), Color(0xFFB46BFF)]
+        : const <Color>[Color(0xFF322247), Color(0xFF1A1126)];
+    c.drawCircle(
+      o,
+      rad,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          o - Offset(rad, rad),
+          o + Offset(rad, rad),
+          body,
+        ),
+    );
+    c.drawCircle(
+      o,
+      rad + 1.5,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..color = running ? const Color(0xFFFF9BD0) : const Color(0xCCFF5CA8),
+    );
+  }
+
+  void _puddingOrb(Canvas c, Offset o, double r) {
+    final dk = BlueSkinController.instance.dark;
+    final rad = r * 0.78;
+    c.drawCircle(
+      o,
+      rad,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          o - Offset(0, rad),
+          o + Offset(0, rad),
+          running
+              ? const <Color>[Color(0xFF9E5A2E), Color(0xFF6B391C)]
+              : (dk
+                    ? const <Color>[Color(0xFF4A3622), Color(0xFF2B1E12)]
+                    : const <Color>[Color(0xFFFFE58F), Color(0xFFF5B82E)]),
+        ),
+    );
+    c.drawArc(
+      Rect.fromCircle(center: o, radius: rad),
+      math.pi * 1.08,
+      math.pi * 0.84,
+      true,
+      _fill(const Color(0xFF7A4424).withValues(alpha: running ? 0.55 : 0.85)),
+    );
+    c.drawCircle(
+      o,
+      rad,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = const Color(0xFF7A4424),
+    );
+  }
+
+  void _jadeOrb(Canvas c, Offset o, double r) {
+    final dk = BlueSkinController.instance.dark;
+    final rad = r * 0.76;
+    c.drawCircle(
+      o,
+      rad,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          o - Offset(rad * 0.25, rad * 0.25),
+          rad * 1.3,
+          running
+              ? const <Color>[Color(0xFF56C9B5), Color(0xFF1D665C)]
+              : (dk
+                    ? const <Color>[Color(0xFF20383E), Color(0xFF112024)]
+                    : const <Color>[Color(0xFFEEE8D8), Color(0xFFD5CCB8)]),
+        ),
+    );
+    c.drawCircle(
+      o,
+      rad + 2,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = const Color(0xFFD4AC62),
+    );
+    c.drawArc(
+      Rect.fromCircle(center: o, radius: rad + 6),
+      phase * math.pi * 2,
+      math.pi * 0.75,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..color = const Color(0xCC56C9B5),
+    );
+  }
+
+  void _coasterOrb(Canvas c, Offset o, double r) {
+    final face = Rect.fromCenter(center: o, width: r * 1.56, height: r * 1.56);
+    c.drawRect(
+      face,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          face.topCenter,
+          face.bottomCenter,
+          running
+              ? const <Color>[Color(0xFFE54937), Color(0xFFB3281C)]
+              : const <Color>[Color(0xFFE1E5DC), Color(0xFFC2C9BD)],
+        ),
+    );
+    SkinBorder(
+      edge: SkinEdge.bevel,
+      role: SkinRole.button,
+      pressed: running,
+    ).paint(c, face);
+  }
+
+  void _mcBlockOrb(Canvas c, Offset o, double r) {
+    final side = r * 1.52;
+    final face = Rect.fromCenter(center: o, width: side, height: side);
+    c.drawRect(
+      face,
+      _fill(running ? const Color(0xFF3FE0D0) : const Color(0xFF5D9B3A)),
+    );
+    c.drawRect(
+      Rect.fromLTWH(face.left, face.top, side, side * 0.24),
+      _fill(running ? const Color(0xFF7AF2E6) : const Color(0xFF74BF4B)),
+    );
+    SkinBorder(
+      edge: SkinEdge.pixel,
+      role: SkinRole.button,
+      pressed: running,
+      tone: const Color(0xFF1D1D1D),
+    ).paint(c, face);
+  }
+
+  void _sheikahOrb(Canvas c, Offset o, double r) {
+    final rad = r * 0.78;
+    c.drawCircle(
+      o,
+      rad,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          o,
+          rad,
+          running
+              ? const <Color>[Color(0xFF5CE1FF), Color(0xFF1D8AC8)]
+              : const <Color>[Color(0xFF222E3D), Color(0xFF121820)],
+        ),
+    );
+    c.drawCircle(
+      o,
+      rad,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = const Color(0xFFD4AF5A),
+    );
+    c.drawArc(
+      Rect.fromCircle(center: o, radius: rad + 5),
+      phase * math.pi * 2,
+      math.pi * 1.1,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = const Color(0xFF38C9FF),
+    );
+  }
+
+  void _pokeballOrb(Canvas c, Offset o, double r) {
+    final rad = r * 0.8;
+    final rect = Rect.fromCircle(center: o, radius: rad);
+    c.drawArc(
+      rect,
+      math.pi,
+      math.pi,
+      true,
+      _fill(running ? const Color(0xFFFF4B42) : const Color(0xFFD62E2E)),
+    );
+    c.drawArc(rect, 0, math.pi, true, _fill(const Color(0xFFF7F9FC)));
+    c.drawLine(
+      Offset(o.dx - rad, o.dy),
+      Offset(o.dx + rad, o.dy),
+      Paint()
+        ..color = const Color(0xFF1E2430)
+        ..strokeWidth = 4,
+    );
+    c.drawCircle(
+      o,
+      rad,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..color = const Color(0xFF1E2430),
+    );
+    c.drawCircle(o, rad * 0.34, _fill(const Color(0xFF1E2430)));
+    c.drawCircle(
+      o,
+      rad * 0.26,
+      _fill(running ? const Color(0xFFFFE047) : const Color(0xFFFFFFFF)),
+    );
+  }
+
+  void _leafOrb(Canvas c, Offset o, double r) {
+    final dk = BlueSkinController.instance.dark;
+    final rad = r * 0.78;
+    c.drawCircle(
+      o,
+      rad,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          o - Offset(rad, rad),
+          o + Offset(rad, rad),
+          running
+              ? const <Color>[Color(0xFF5AD4A1), Color(0xFF289669)]
+              : (dk
+                    ? const <Color>[Color(0xFF263B33), Color(0xFF192822)]
+                    : const <Color>[Color(0xFFFFFDF7), Color(0xFFE9F7EE)]),
+        ),
+    );
+    c.drawCircle(
+      o,
+      rad,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = skin.primaryFor(dk).withValues(alpha: 0.75),
+    );
   }
 
   @override

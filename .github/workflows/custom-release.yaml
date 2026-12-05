@@ -221,5 +221,5 @@ jobs:
         with:
           tag_name: v${{ needs.version.outputs.ver }}
           name: BlueClash v${{ needs.version.outputs.ver }}
-          body: "BlueClash v${{ needs.version.outputs.ver }}（Android · Windows · macOS）：独立品牌重构版本，全面隔离跨平台包名、安装目录、可执行文件、系统服务与数据目录，搭载全新极简几何帆影图标、智能守护、多主题桌面原生外观与安全清洗的多订阅合并。"
+          body: "BlueClash v${{ needs.version.outputs.ver }}（Android · Windows · macOS）：独立品牌重构版本，全平台独立包名、安装目录、可执行文件与系统服务；全新极简几何帆影图标；主题皮肤扩充至 34 套，新增萌系治愈系列（玉桂狗、美乐蒂、库洛米、布丁狗）与经典游戏系列（仙剑奇侠传、过山车大亨、方块世界、海拉鲁圣殿、口袋冒险、无人岛物语），含专属动态背景、电源徽章与桌面外层原生标题栏换肤。"
           files: ./dist/*

@@ -223,6 +223,116 @@ class SkinWindowHeaderBar extends StatelessWidget {
           border: Border(bottom: BorderSide(color: Color(0x66FFFFFF))),
         ),
       ),
+      BlueSkinId.cinnamoroll => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: dk
+                ? const <Color>[Color(0xFF1A2D42), Color(0xFF213A54)]
+                : const <Color>[Color(0xFFD9F0FF), Color(0xFFF3FAFF)],
+          ),
+          border: Border(
+            bottom: BorderSide(
+              color: dk ? const Color(0x668BD3FF) : const Color(0x885DB7F0),
+            ),
+          ),
+        ),
+      ),
+      BlueSkinId.melody => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: dk
+                ? const <Color>[Color(0xFF331B28), Color(0xFF26141E)]
+                : const <Color>[Color(0xFFFFD6E5), Color(0xFFFFEEF4)],
+          ),
+          border: Border(
+            bottom: BorderSide(
+              color: dk ? const Color(0x66FF8DB0) : const Color(0x88E85D8A),
+            ),
+          ),
+        ),
+      ),
+      BlueSkinId.kuromi => const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: <Color>[Color(0xFF191026), Color(0xFF2B1B40)],
+          ),
+          border: Border(
+            bottom: BorderSide(color: Color(0xCCFF5CA8), width: 1.5),
+          ),
+        ),
+      ),
+      BlueSkinId.pompompurin => const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: <Color>[Color(0xFF8C4E27), Color(0xFF733E1E)],
+          ),
+          border: Border(
+            bottom: BorderSide(color: Color(0xFFF5B82E), width: 2),
+          ),
+        ),
+      ),
+      BlueSkinId.paladin => const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: <Color>[Color(0xFF142A2E), Color(0xFF1E4443)],
+          ),
+          border: Border(
+            bottom: BorderSide(color: Color(0xCCD4AC62), width: 1.5),
+          ),
+        ),
+      ),
+      BlueSkinId.rct => const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: <Color>[Color(0xFF2F7D32), Color(0xFF439447)],
+          ),
+          border: Border(
+            bottom: BorderSide(color: Color(0xFFD93829), width: 2),
+          ),
+        ),
+      ),
+      BlueSkinId.minecraft => const DecoratedBox(
+        decoration: BoxDecoration(
+          color: Color(0xFF4F8930),
+          border: Border(
+            bottom: BorderSide(color: Color(0xFF77543A), width: 3),
+          ),
+        ),
+      ),
+      BlueSkinId.zelda => const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: <Color>[Color(0xFF111821), Color(0xFF1A2533)],
+          ),
+          border: Border(
+            bottom: BorderSide(color: Color(0xCC38C9FF), width: 1.5),
+          ),
+        ),
+      ),
+      BlueSkinId.pokemon => const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: <Color>[Color(0xFFE03434), Color(0xFFC42323)],
+          ),
+          border: Border(
+            bottom: BorderSide(color: Color(0xFF1E2430), width: 2),
+          ),
+        ),
+      ),
+      BlueSkinId.animalcrossing => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: dk
+                ? const <Color>[Color(0xFF1E332B), Color(0xFF254036)]
+                : const <Color>[Color(0xFFE5F6EB), Color(0xFFF9F2DE)],
+          ),
+          border: Border(
+            bottom: BorderSide(
+              color: dk ? const Color(0x665AD4A1) : const Color(0x882EA374),
+            ),
+          ),
+        ),
+      ),
       _ => DecoratedBox(
         decoration: BoxDecoration(
           color: Color.alphaBlend(sf.card, sf.page),
@@ -257,6 +367,11 @@ class SkinWindowHeaderBar extends StatelessWidget {
       BlueSkinId.win10 => (const Color(0xFFFFFFFF), false, null),
       BlueSkinId.platinum => (const Color(0xFF111111), true, null),
       BlueSkinId.aqua => (const Color(0xFF1E2430), true, null),
+      BlueSkinId.pompompurin => (const Color(0xFFFFF6D6), true, null),
+      BlueSkinId.paladin => (const Color(0xFFF3E9D2), true, null),
+      BlueSkinId.rct ||
+      BlueSkinId.minecraft ||
+      BlueSkinId.pokemon => (const Color(0xFFFFFFFF), true, null),
       _ => (sf.fg, skin.square, null),
     };
 
@@ -833,7 +948,14 @@ class SkinWindowHeaderBar extends StatelessWidget {
 
       default:
         final win10 = skin.id == BlueSkinId.win10;
-        final fg = win10 ? const Color(0xFFFFFFFF) : sf.fg;
+        final lightInkBar =
+            win10 ||
+            skin.id == BlueSkinId.pompompurin ||
+            skin.id == BlueSkinId.paladin ||
+            skin.id == BlueSkinId.rct ||
+            skin.id == BlueSkinId.minecraft ||
+            skin.id == BlueSkinId.pokemon;
+        final fg = lightInkBar ? const Color(0xFFFFFFFF) : sf.fg;
         final hoverOverlay = fg.withValues(alpha: 0.12);
         final pressOverlay = fg.withValues(alpha: 0.18);
         final closeFill = win10 ? const Color(0xFFE81123) : skin.danger;

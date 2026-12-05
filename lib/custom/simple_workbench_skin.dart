@@ -160,7 +160,41 @@ Color _skLine(SkinRole role) {
     ).withValues(alpha: a(0.6, 0.3, 0.5, 0.4)),
     BlueSkinId.gameboy => const Color(0xFF0F380F),
     BlueSkinId.dos => const Color(0xFF55FFFF),
-    BlueSkinId.win95 || BlueSkinId.win98 => const Color(0xFF808080),
+    BlueSkinId.win95 ||
+    BlueSkinId.win98 ||
+    BlueSkinId.rct => const Color(0xFF808080),
+    BlueSkinId.cinnamoroll =>
+      (_skDk ? const Color(0xFF8BD3FF) : const Color(0xFF5DB7F0)).withValues(
+        alpha: a(0.5, 0.3, 0.45, 0.38),
+      ),
+    BlueSkinId.melody =>
+      (_skDk ? const Color(0xFFFF8DB0) : const Color(0xFFE85D8A)).withValues(
+        alpha: a(0.5, 0.3, 0.45, 0.38),
+      ),
+    BlueSkinId.kuromi => const Color(
+      0xFFFF5CA8,
+    ).withValues(alpha: a(0.6, 0.32, 0.5, 0.38)),
+    BlueSkinId.pompompurin =>
+      (_skDk ? const Color(0xFFF5B82E) : const Color(0xFF8C4E27)).withValues(
+        alpha: a(0.55, 0.32, 0.5, 0.4),
+      ),
+    BlueSkinId.paladin =>
+      (_skDk ? const Color(0xFFD4AC62) : const Color(0xFF237A6E)).withValues(
+        alpha: a(0.8, 0.48, 0.68, 0.52),
+      ),
+    BlueSkinId.minecraft =>
+      _skDk ? const Color(0xFF666E68) : const Color(0xFF3A3A3A),
+    BlueSkinId.zelda => const Color(
+      0xFFD4AF5A,
+    ).withValues(alpha: a(0.85, 0.5, 0.72, 0.55)),
+    BlueSkinId.pokemon =>
+      (_skDk ? const Color(0xFFFFCB05) : const Color(0xFF2A75BB)).withValues(
+        alpha: a(0.55, 0.34, 0.5, 0.4),
+      ),
+    BlueSkinId.animalcrossing =>
+      (_skDk ? const Color(0xFF5AD4A1) : const Color(0xFF2EA374)).withValues(
+        alpha: a(0.5, 0.3, 0.46, 0.38),
+      ),
     _ => _skSurf?.line ?? const Color(0x1F000000),
   };
 }
@@ -1432,6 +1466,133 @@ class _SkFloatDock extends StatelessWidget {
         color: const Color(0xFFFAF9F5),
         shape: SkinBorder(edge: SkinEdge.mono, role: SkinRole.card, radius: r),
       ),
+      BlueSkinId.cinnamoroll => ShapeDecoration(
+        color: _skDk ? const Color(0xF01C2C40) : const Color(0xF5FFFFFF),
+        shape: SkinBorder(
+          edge: SkinEdge.petal,
+          role: SkinRole.card,
+          radius: r,
+          tone: _skDk ? const Color(0x738BD3FF) : const Color(0x735DB7F0),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x264AA8EC),
+            offset: Offset(0, 6),
+            blurRadius: 18,
+          ),
+        ],
+      ),
+      BlueSkinId.melody => ShapeDecoration(
+        color: _skDk ? const Color(0xF02E1A25) : const Color(0xF5FFF9FB),
+        shape: SkinBorder(
+          edge: SkinEdge.petal,
+          role: SkinRole.card,
+          radius: r,
+          tone: _skDk ? const Color(0x73FF8DB0) : const Color(0x73E85D8A),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x26E85D8A),
+            offset: Offset(0, 6),
+            blurRadius: 18,
+          ),
+        ],
+      ),
+      BlueSkinId.kuromi => ShapeDecoration(
+        color: const Color(0xF21D132B),
+        shape: SkinBorder(
+          edge: SkinEdge.neon,
+          role: SkinRole.block,
+          tone: const Color(0xFFFF5CA8),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(color: Color(0x33FF5CA8), blurRadius: 18),
+        ],
+      ),
+      BlueSkinId.pompompurin => ShapeDecoration(
+        color: _skDk ? const Color(0xF22E2216) : const Color(0xF7FFFDF2),
+        shape: SkinBorder(
+          edge: SkinEdge.petal,
+          role: SkinRole.card,
+          radius: r,
+          tone: _skDk ? const Color(0x80F5B82E) : const Color(0x808C4E27),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x268C4E27),
+            offset: Offset(0, 6),
+            blurRadius: 18,
+          ),
+        ],
+      ),
+      BlueSkinId.paladin => ShapeDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: _skDk
+              ? const <Color>[Color(0xF2182B30), Color(0xF5101D21)]
+              : const <Color>[Color(0xF7FAF6EC), Color(0xF5EFE7D6)],
+        ),
+        shape: SkinBorder(
+          edge: SkinEdge.gilded,
+          role: SkinRole.solid,
+          radius: r,
+          tone: _skDk ? const Color(0xFFD4AC62) : const Color(0xFF237A6E),
+        ),
+      ),
+      BlueSkinId.rct => ShapeDecoration(
+        color: const Color(0xFFD5DAD0),
+        shape: SkinBorder(edge: SkinEdge.bevel, role: SkinRole.card, radius: r),
+      ),
+      BlueSkinId.minecraft => ShapeDecoration(
+        color: _skDk ? const Color(0xF52D3136) : const Color(0xF5ECEAE3),
+        shape: SkinBorder(
+          edge: SkinEdge.pixel,
+          role: SkinRole.card,
+          tone: _skDk ? const Color(0xFF666E68) : const Color(0xFF3A3A3A),
+        ),
+      ),
+      BlueSkinId.zelda => ShapeDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[Color(0xF21B2531), Color(0xF5111820)],
+        ),
+        shape: SkinBorder(
+          edge: SkinEdge.gilded,
+          role: SkinRole.solid,
+          radius: r,
+          tone: const Color(0xFFD4AF5A),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(color: Color(0x3338C9FF), blurRadius: 16),
+        ],
+      ),
+      BlueSkinId.pokemon => ShapeDecoration(
+        color: _skDk ? const Color(0xF2202636) : const Color(0xF7FFFFFF),
+        shape: SkinBorder(
+          edge: SkinEdge.gel,
+          role: SkinRole.card,
+          radius: r,
+          tone: _skDk ? const Color(0x88FFCB05) : const Color(0x88E03434),
+        ),
+      ),
+      BlueSkinId.animalcrossing => ShapeDecoration(
+        color: _skDk ? const Color(0xF2202F2A) : const Color(0xF7FFFDF7),
+        shape: SkinBorder(
+          edge: SkinEdge.petal,
+          role: SkinRole.card,
+          radius: r,
+          tone: _skDk ? const Color(0x735AD4A1) : const Color(0x732EA374),
+        ),
+        shadows: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x242EA374),
+            offset: Offset(0, 6),
+            blurRadius: 18,
+          ),
+        ],
+      ),
       _ => ShapeDecoration(
         color: const Color(0xF5FBF9F3),
         shape: SkinBorder(
@@ -1531,6 +1692,83 @@ class _SkFloatDock extends StatelessWidget {
         color: const Color(0xFF141414),
         shape: SkinBorder(edge: SkinEdge.mono, role: SkinRole.solid, radius: r),
       ),
+      BlueSkinId.cinnamoroll => ShapeDecoration(
+        color: _skDk ? const Color(0x388BD3FF) : const Color(0x2E5DB7F0),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: r,
+          side: BorderSide(
+            color: _skDk ? const Color(0x998BD3FF) : const Color(0x994AA8EC),
+          ),
+        ),
+      ),
+      BlueSkinId.melody => ShapeDecoration(
+        color: _skDk ? const Color(0x38FF8DB0) : const Color(0x29E85D8A),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: r,
+          side: BorderSide(
+            color: _skDk ? const Color(0x99FF8DB0) : const Color(0x99E85D8A),
+          ),
+        ),
+      ),
+      BlueSkinId.kuromi => ShapeDecoration(
+        color: const Color(0x33FF5CA8),
+        shape: SkinBorder(
+          edge: SkinEdge.neon,
+          role: SkinRole.button,
+          tone: const Color(0xFFFF5CA8),
+        ),
+      ),
+      BlueSkinId.pompompurin => ShapeDecoration(
+        color: _skDk ? const Color(0x38F5B82E) : const Color(0xFF8C4E27),
+        shape: RoundedSuperellipseBorder(borderRadius: r),
+      ),
+      BlueSkinId.paladin => ShapeDecoration(
+        color: _skDk ? const Color(0x3356C9B5) : const Color(0x24237A6E),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: r,
+          side: BorderSide(
+            color: _skDk ? const Color(0xCCD4AC62) : const Color(0xB3237A6E),
+          ),
+        ),
+      ),
+      BlueSkinId.rct => ShapeDecoration(
+        color: const Color(0xFFC93426),
+        shape: SkinBorder(
+          edge: SkinEdge.bevel,
+          role: SkinRole.button,
+          pressed: true,
+          radius: r,
+        ),
+      ),
+      BlueSkinId.minecraft => ShapeDecoration(
+        color: const Color(0xFF4F9332),
+        shape: SkinBorder(
+          edge: SkinEdge.pixel,
+          role: SkinRole.button,
+          pressed: true,
+          tone: const Color(0xFF1D1D1D),
+        ),
+      ),
+      BlueSkinId.zelda => ShapeDecoration(
+        color: const Color(0x2E38C9FF),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: r,
+          side: const BorderSide(color: Color(0xCC38C9FF)),
+        ),
+      ),
+      BlueSkinId.pokemon => ShapeDecoration(
+        gradient: LinearGradient(colors: s.gradPrimary),
+        shape: RoundedSuperellipseBorder(borderRadius: r),
+      ),
+      BlueSkinId.animalcrossing => ShapeDecoration(
+        color: _skDk ? const Color(0x385AD4A1) : const Color(0x292EA374),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: r,
+          side: BorderSide(
+            color: _skDk ? const Color(0x995AD4A1) : const Color(0x992EA374),
+          ),
+        ),
+      ),
       _ => ShapeDecoration(
         color: const Color(0x14C23B22),
         shape: SkinBorder(
@@ -1560,6 +1798,37 @@ class _SkFloatDock extends StatelessWidget {
           ? (const Color(0xFFFFB3CC), const Color(0xFFCFA8B6))
           : (const Color(0xFFC23262), const Color(0xFF825668)),
     BlueSkinId.eink => (const Color(0xFFF7F6F2), const Color(0xFF222222)),
+    BlueSkinId.cinnamoroll =>
+      _skDk
+          ? (const Color(0xFF8BD3FF), const Color(0xFFA7C4DF))
+          : (const Color(0xFF227AC4), const Color(0xFF587694)),
+    BlueSkinId.melody =>
+      _skDk
+          ? (const Color(0xFFFF9EC0), const Color(0xFFD9A7BA))
+          : (const Color(0xFFC93A6B), const Color(0xFF8A546A)),
+    BlueSkinId.kuromi => (const Color(0xFFFF7DC0), const Color(0xFFBDA6D9)),
+    BlueSkinId.pompompurin =>
+      _skDk
+          ? (const Color(0xFFF8C74A), const Color(0xFFD4BA8A))
+          : (const Color(0xFFFFFBF0), const Color(0xFF7A4E2A)),
+    BlueSkinId.paladin =>
+      _skDk
+          ? (const Color(0xFF56C9B5), const Color(0xFF9EB5B0))
+          : (const Color(0xFF1A6358), const Color(0xFF536965)),
+    BlueSkinId.rct => (const Color(0xFFFFFFFF), const Color(0xFF253325)),
+    BlueSkinId.minecraft => (
+      const Color(0xFFFFFFFF),
+      _skDk ? const Color(0xFFB3B9B2) : const Color(0xFF333333),
+    ),
+    BlueSkinId.zelda => (const Color(0xFF5CE1FF), const Color(0xFF9EB4C7)),
+    BlueSkinId.pokemon => (
+      const Color(0xFFFFFFFF),
+      _skDk ? const Color(0xFFAAB6C8) : const Color(0xFF47576A),
+    ),
+    BlueSkinId.animalcrossing =>
+      _skDk
+          ? (const Color(0xFF5AD4A1), const Color(0xFFAEC4B9))
+          : (const Color(0xFF1F7D56), const Color(0xFF786851)),
     _ => (const Color(0xFFC23B22), const Color(0xFF6B655E)),
   };
 
@@ -2469,13 +2738,21 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
               '${BlueSkins.all.length} 套主题，手机与桌面通用，点按即时切换；各主题自带配色、边框、动效与背景。',
               cap: true,
             ),
+            _skinGroup(c, '萌系治愈', <BlueSkin>[
+              for (final s in BlueSkins.all)
+                if (s.resolvedGroup == SkinGroup.kawaii) s,
+            ]),
+            _skinGroup(c, '经典游戏', <BlueSkin>[
+              for (final s in BlueSkins.all)
+                if (s.resolvedGroup == SkinGroup.gaming) s,
+            ]),
             _skinGroup(c, 'Windows 经典', <BlueSkin>[
               for (final s in BlueSkins.all)
-                if (s.windows) s,
+                if (s.resolvedGroup == SkinGroup.windows) s,
             ]),
             _skinGroup(c, '标志风格', <BlueSkin>[
               for (final s in BlueSkins.all)
-                if (!s.windows) s,
+                if (s.resolvedGroup == SkinGroup.featured) s,
             ]),
             DecoratedBox(
               decoration: _blockDeco(c, r: 15),

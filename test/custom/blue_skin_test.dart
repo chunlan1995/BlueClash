@@ -33,7 +33,15 @@ void main() {
         brightness: Brightness.dark,
       );
       expect(BlueSkins.all.length, BlueSkinId.values.length);
-      expect(BlueSkins.all.length, 24);
+      expect(BlueSkins.all.length, 34);
+      expect(
+        BlueSkins.all.where((s) => s.resolvedGroup == SkinGroup.kawaii).length,
+        4,
+      );
+      expect(
+        BlueSkins.all.where((s) => s.resolvedGroup == SkinGroup.gaming).length,
+        6,
+      );
       final ids = <BlueSkinId>{};
       final names = <String>{};
       for (final s in BlueSkins.all) {

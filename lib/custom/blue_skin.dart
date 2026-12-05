@@ -29,7 +29,19 @@ enum BlueSkinId {
   blueprint,
   sakura,
   eink,
+  cinnamoroll,
+  melody,
+  kuromi,
+  pompompurin,
+  paladin,
+  rct,
+  minecraft,
+  zelda,
+  pokemon,
+  animalcrossing,
 }
+
+enum SkinGroup { featured, windows, kawaii, gaming }
 
 enum SkinMotion { spring, smooth, instant, stepped, glitch, drift, slide, zoom }
 
@@ -122,6 +134,7 @@ class BlueSkin {
     this.framed = false,
     this.ambient = false,
     this.glow,
+    this.group,
   });
 
   final BlueSkinId id;
@@ -151,7 +164,10 @@ class BlueSkin {
   final bool framed;
   final bool ambient;
   final Color? glow;
+  final SkinGroup? group;
 
+  SkinGroup get resolvedGroup =>
+      group ?? (windows ? SkinGroup.windows : SkinGroup.featured);
   bool get isDefault => id == BlueSkinId.aurora;
   bool get square => radius == 0;
   bool get fixedBrightness => brightness != null;
@@ -235,14 +251,18 @@ _Font _font(BlueSkinId id) {
       lin = Platform.isLinux;
   const none = (family: null, fallback: null);
   switch (id) {
-    case BlueSkinId.win95 || BlueSkinId.win98 || BlueSkinId.winxp:
+    case BlueSkinId.win95 ||
+        BlueSkinId.win98 ||
+        BlueSkinId.winxp ||
+        BlueSkinId.rct:
       return win
           ? (family: 'Tahoma', fallback: <String>['Microsoft YaHei', 'SimSun'])
           : none;
     case BlueSkinId.dos ||
         BlueSkinId.terminal ||
         BlueSkinId.gameboy ||
-        BlueSkinId.blueprint:
+        BlueSkinId.blueprint ||
+        BlueSkinId.minecraft:
       if (win) {
         return (
           family: 'Consolas',
@@ -257,7 +277,10 @@ _Font _font(BlueSkinId id) {
         );
       }
       return (family: 'monospace', fallback: null);
-    case BlueSkinId.classical || BlueSkinId.steampunk || BlueSkinId.eink:
+    case BlueSkinId.classical ||
+        BlueSkinId.steampunk ||
+        BlueSkinId.eink ||
+        BlueSkinId.zelda:
       if (win) {
         return (family: 'Georgia', fallback: <String>['SimSun', 'NSimSun']);
       }
@@ -271,7 +294,7 @@ _Font _font(BlueSkinId id) {
         );
       }
       return (family: 'serif', fallback: <String>['Noto Serif CJK SC']);
-    case BlueSkinId.inkwash || BlueSkinId.sakura:
+    case BlueSkinId.inkwash || BlueSkinId.sakura || BlueSkinId.paladin:
       if (win) {
         return (family: 'KaiTi', fallback: <String>['STKaiti', 'SimSun']);
       }
@@ -1136,6 +1159,448 @@ abstract final class BlueSkins {
     wave: SkinWave.engrave,
   );
 
+  static const cinnamoroll = BlueSkin(
+    id: BlueSkinId.cinnamoroll,
+    name: '玉桂狗',
+    era: '云朵咖啡厅 · 2001',
+    windows: false,
+    group: SkinGroup.kawaii,
+    primary: Color(0xFF4AA8EC),
+    accent: Color(0xFFFFA6C1),
+    success: Color(0xFF42B883),
+    warn: Color(0xFFE09F5A),
+    danger: Color(0xFFE6607A),
+    violet: Color(0xFF9B8CF2),
+    neutral: Color(0xFF6B859E),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFF8BD3FF), Color(0xFF4AA8EC)],
+    gradRun: <Color>[Color(0xFF6ED5A8), Color(0xFF39A87B)],
+    edge: SkinEdge.petal,
+    preview: <Color>[Color(0xFFEAF6FF), Color(0xFFFFFFFF), Color(0xFF5DB7F0)],
+    light: SkinSurfaces(
+      page: Color(0xFFE8F5FF),
+      card: Color(0xFAFFFFFF),
+      block: Color(0xF0F1F9FF),
+      inset: Color(0xFFE2F1FC),
+      fg: Color(0xFF1F3852),
+      muted: Color(0xFF587694),
+      line: Color(0x475DB7F0),
+      primary: Color(0xFF3A96DF),
+      accent: Color(0xFFF08AA8),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF131F2E),
+      card: Color(0xF01C2C40),
+      block: Color(0xEB233750),
+      inset: Color(0xFF101A27),
+      fg: Color(0xFFF0F8FF),
+      muted: Color(0xFFA7C4DF),
+      line: Color(0x478BD3FF),
+      primary: Color(0xFF7EC8FF),
+      accent: Color(0xFFFFB2C9),
+    ),
+    radius: 1.25,
+    motion: 1.05,
+    motionKind: SkinMotion.spring,
+    ambient: true,
+    glow: Color(0xFF7EC8FF),
+  );
+
+  static const melody = BlueSkin(
+    id: BlueSkinId.melody,
+    name: '美乐蒂',
+    era: '草莓头巾 · 1975',
+    windows: false,
+    group: SkinGroup.kawaii,
+    primary: Color(0xFFE85D8A),
+    accent: Color(0xFFFFB3C6),
+    success: Color(0xFF5BB87A),
+    warn: Color(0xFFF0A646),
+    danger: Color(0xFFD63B60),
+    violet: Color(0xFFC07AE8),
+    neutral: Color(0xFF8C6B78),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFFFF9BB8), Color(0xFFE85D8A)],
+    gradRun: <Color>[Color(0xFF7CD494), Color(0xFF47A668)],
+    edge: SkinEdge.petal,
+    preview: <Color>[Color(0xFFFFEAF1), Color(0xFFFFF8FA), Color(0xFFE85D8A)],
+    light: SkinSurfaces(
+      page: Color(0xFFFFEBF2),
+      card: Color(0xFAFFFBFD),
+      block: Color(0xF2FFF0F6),
+      inset: Color(0xFFFCE2EC),
+      fg: Color(0xFF4A1F31),
+      muted: Color(0xFF8A546A),
+      line: Color(0x4DE85D8A),
+      primary: Color(0xFFD94B7A),
+      accent: Color(0xFFFF96B4),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF21121A),
+      card: Color(0xF02E1A25),
+      block: Color(0xEB3B2230),
+      inset: Color(0xFF1A0E14),
+      fg: Color(0xFFFFF1F6),
+      muted: Color(0xFFD9A7BA),
+      line: Color(0x4DFF96B4),
+      primary: Color(0xFFFF8DB0),
+      accent: Color(0xFFFFC1D4),
+    ),
+    radius: 1.25,
+    motion: 1.08,
+    motionKind: SkinMotion.drift,
+    ambient: true,
+    glow: Color(0xFFFF8DB0),
+  );
+
+  static const kuromi = BlueSkin(
+    id: BlueSkinId.kuromi,
+    name: '库洛米',
+    era: '暗夜甜酷 · 2005',
+    windows: false,
+    group: SkinGroup.kawaii,
+    brightness: Brightness.dark,
+    primary: Color(0xFFB46BFF),
+    accent: Color(0xFFFF5CA8),
+    success: Color(0xFF4EE0A0),
+    warn: Color(0xFFFFC24D),
+    danger: Color(0xFFFF4D7E),
+    violet: Color(0xFFC68BFF),
+    neutral: Color(0xFF9C88B5),
+    onPrimary: Color(0xFF170E24),
+    gradPrimary: <Color>[Color(0xFFC68BFF), Color(0xFFFF5CA8)],
+    gradRun: <Color>[Color(0xFF4EE0A0), Color(0xFFB46BFF)],
+    edge: SkinEdge.neon,
+    preview: <Color>[Color(0xFF181122), Color(0xFF271B36), Color(0xFFFF5CA8)],
+    dark: SkinSurfaces(
+      page: Color(0xFF160F21),
+      card: Color(0xF0241933),
+      block: Color(0xEB2F2042),
+      inset: Color(0xFF110B1A),
+      fg: Color(0xFFF6EEFF),
+      muted: Color(0xFFBDA6D9),
+      line: Color(0x66C68BFF),
+    ),
+    radius: 0.9,
+    motion: 0.9,
+    motionKind: SkinMotion.spring,
+    wave: SkinWave.neon,
+    ambient: true,
+    glow: Color(0xFFFF5CA8),
+  );
+
+  static const pompompurin = BlueSkin(
+    id: BlueSkinId.pompompurin,
+    name: '布丁狗',
+    era: '焦糖布丁 · 1996',
+    windows: false,
+    group: SkinGroup.kawaii,
+    primary: Color(0xFF8C4E27),
+    accent: Color(0xFFF5B82E),
+    success: Color(0xFF4BA666),
+    warn: Color(0xFFE0921B),
+    danger: Color(0xFFD6513C),
+    violet: Color(0xFFA878C9),
+    neutral: Color(0xFF8C7354),
+    onPrimary: Color(0xFFFFFBF0),
+    gradPrimary: <Color>[Color(0xFFF8CB4E), Color(0xFF8C4E27)],
+    gradRun: <Color>[Color(0xFF6BC482), Color(0xFF3E9457)],
+    edge: SkinEdge.petal,
+    preview: <Color>[Color(0xFFFFF5D1), Color(0xFF7A4424), Color(0xFFF5B82E)],
+    light: SkinSurfaces(
+      page: Color(0xFFFFF6D6),
+      card: Color(0xFAFFFDF5),
+      block: Color(0xF2FFF1C2),
+      inset: Color(0xFFFAEAAC),
+      fg: Color(0xFF4A2A14),
+      muted: Color(0xFF87603E),
+      line: Color(0x528C4E27),
+      primary: Color(0xFF8C4E27),
+      accent: Color(0xFFE59F1C),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF21180F),
+      card: Color(0xF02E2216),
+      block: Color(0xEB3B2C1D),
+      inset: Color(0xFF19110A),
+      fg: Color(0xFFFFF5DB),
+      muted: Color(0xFFD4BA8A),
+      line: Color(0x52F5B82E),
+      primary: Color(0xFFF8C74A),
+      accent: Color(0xFFD68D4A),
+    ),
+    radius: 1.2,
+    motion: 1.05,
+    motionKind: SkinMotion.spring,
+    ambient: true,
+    glow: Color(0xFFF5B82E),
+  );
+
+  static const paladin = BlueSkin(
+    id: BlueSkinId.paladin,
+    name: '仙剑奇侠传',
+    era: '蜀山问剑 · 1995',
+    windows: false,
+    group: SkinGroup.gaming,
+    primary: Color(0xFF237A6E),
+    accent: Color(0xFFC49245),
+    success: Color(0xFF2D8A68),
+    warn: Color(0xFFC88B32),
+    danger: Color(0xFFB8382B),
+    violet: Color(0xFF6F5CA8),
+    neutral: Color(0xFF697875),
+    onPrimary: Color(0xFFF7F3E8),
+    gradPrimary: <Color>[Color(0xFF3DA393), Color(0xFF1D665C)],
+    gradRun: <Color>[Color(0xFF4BB8A2), Color(0xFF237A6E)],
+    edge: SkinEdge.gilded,
+    preview: <Color>[Color(0xFF152429), Color(0xFF237A6E), Color(0xFFD4AC62)],
+    light: SkinSurfaces(
+      page: Color(0xFFF2ECE0),
+      card: Color(0xF8FBF8F0),
+      block: Color(0xECE8DFCE),
+      inset: Color(0xFFE2D8C4),
+      fg: Color(0xFF1A2927),
+      muted: Color(0xFF536965),
+      line: Color(0x66237A6E),
+      primary: Color(0xFF1E7065),
+      accent: Color(0xFFB88438),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF101B1F),
+      card: Color(0xF017272C),
+      block: Color(0xEB1E3339),
+      inset: Color(0xFF0C1417),
+      fg: Color(0xFFECE6D8),
+      muted: Color(0xFF9EB5B0),
+      line: Color(0x66D4AC62),
+      primary: Color(0xFF56C9B5),
+      accent: Color(0xFFE0B86A),
+    ),
+    radius: 0.45,
+    pill: false,
+    motion: 1.12,
+    motionKind: SkinMotion.drift,
+    wave: SkinWave.engrave,
+    ambient: true,
+    glow: Color(0xFF56C9B5),
+  );
+
+  static const rct = BlueSkin(
+    id: BlueSkinId.rct,
+    name: '过山车大亨',
+    era: '经典乐园 · 1999',
+    windows: false,
+    group: SkinGroup.gaming,
+    brightness: Brightness.light,
+    primary: Color(0xFFC93426),
+    accent: Color(0xFF2F7D32),
+    success: Color(0xFF2E7D32),
+    warn: Color(0xFFD99500),
+    danger: Color(0xFFC62828),
+    violet: Color(0xFF6B4FA0),
+    neutral: Color(0xFF5F6B5D),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFFE54937), Color(0xFFB3281C)],
+    gradRun: <Color>[Color(0xFF4CAF50), Color(0xFF2E7D32)],
+    edge: SkinEdge.bevel,
+    preview: <Color>[Color(0xFF4E8C46), Color(0xFFD6DBD0), Color(0xFFD93829)],
+    light: SkinSurfaces(
+      page: Color(0xFF588F4E),
+      card: Color(0xFFD5DAD0),
+      block: Color(0xFFC4CBC0),
+      inset: Color(0xFFF6F7F2),
+      fg: Color(0xFF182118),
+      muted: Color(0xFF425242),
+      line: Color(0xFF5F6E5D),
+    ),
+    radius: 0.06,
+    pill: false,
+    motion: 0.5,
+    motionKind: SkinMotion.stepped,
+    wave: SkinWave.bars,
+    ambient: true,
+  );
+
+  static const minecraft = BlueSkin(
+    id: BlueSkinId.minecraft,
+    name: '方块世界',
+    era: '像素红石 · 2009',
+    windows: false,
+    group: SkinGroup.gaming,
+    primary: Color(0xFF4F9332),
+    accent: Color(0xFF2CC8B8),
+    success: Color(0xFF4E9A32),
+    warn: Color(0xFFD99A1E),
+    danger: Color(0xFFD43832),
+    violet: Color(0xFF8C52D6),
+    neutral: Color(0xFF6E6E6E),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFF6AB547), Color(0xFF427D28)],
+    gradRun: <Color>[Color(0xFF45E0D0), Color(0xFF22A699)],
+    edge: SkinEdge.pixel,
+    preview: <Color>[Color(0xFF5D9B3A), Color(0xFF866043), Color(0xFF3FE0D0)],
+    light: SkinSurfaces(
+      page: Color(0xFF86C4EE),
+      card: Color(0xFFF0EFEA),
+      block: Color(0xFFDFDDD5),
+      inset: Color(0xFFFFFFFF),
+      fg: Color(0xFF1D1D1D),
+      muted: Color(0xFF545454),
+      line: Color(0xFF3A3A3A),
+      primary: Color(0xFF4B8E2F),
+      accent: Color(0xFF1BA395),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF1E2226),
+      card: Color(0xF22D3136),
+      block: Color(0xEB3A3F45),
+      inset: Color(0xFF171A1D),
+      fg: Color(0xFFF2F4F0),
+      muted: Color(0xFFB3B9B2),
+      line: Color(0xFF666E68),
+      primary: Color(0xFF70C24B),
+      accent: Color(0xFF45E0D0),
+    ),
+    radius: 0,
+    pill: false,
+    motion: 0.45,
+    motionKind: SkinMotion.stepped,
+    wave: SkinWave.bars,
+    ambient: true,
+    glow: Color(0xFF45E0D0),
+  );
+
+  static const zelda = BlueSkin(
+    id: BlueSkinId.zelda,
+    name: '海拉鲁圣殿',
+    era: '希卡石板 · 2017',
+    windows: false,
+    group: SkinGroup.gaming,
+    brightness: Brightness.dark,
+    primary: Color(0xFF38C9FF),
+    accent: Color(0xFFD4AF5A),
+    success: Color(0xFF4AD9A8),
+    warn: Color(0xFFFF9A3C),
+    danger: Color(0xFFFF5252),
+    violet: Color(0xFF8B84FF),
+    neutral: Color(0xFF7F93A6),
+    onPrimary: Color(0xFF0A141E),
+    gradPrimary: <Color>[Color(0xFF5CE1FF), Color(0xFF1D96D6)],
+    gradRun: <Color>[Color(0xFF5CE1FF), Color(0xFFD4AF5A)],
+    edge: SkinEdge.gilded,
+    preview: <Color>[Color(0xFF131921), Color(0xFF38C9FF), Color(0xFFD4AF5A)],
+    dark: SkinSurfaces(
+      page: Color(0xFF121820),
+      card: Color(0xF01A222D),
+      block: Color(0xEB222D3B),
+      inset: Color(0xFF0E1319),
+      fg: Color(0xFFEDF5FA),
+      muted: Color(0xFF9EB4C7),
+      line: Color(0x66D4AF5A),
+    ),
+    radius: 0.55,
+    pill: false,
+    motion: 1.0,
+    motionKind: SkinMotion.drift,
+    wave: SkinWave.neon,
+    ambient: true,
+    glow: Color(0xFF38C9FF),
+  );
+
+  static const pokemon = BlueSkin(
+    id: BlueSkinId.pokemon,
+    name: '口袋冒险',
+    era: '掌机图鉴 · 1996',
+    windows: false,
+    group: SkinGroup.gaming,
+    primary: Color(0xFFE03434),
+    accent: Color(0xFF2A75BB),
+    success: Color(0xFF30A868),
+    warn: Color(0xFFE5A800),
+    danger: Color(0xFFD92B2B),
+    violet: Color(0xFF7B5AC8),
+    neutral: Color(0xFF5C6B7A),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFFFF554D), Color(0xFFCC2424)],
+    gradRun: <Color>[Color(0xFF42C47C), Color(0xFF249456)],
+    edge: SkinEdge.gel,
+    preview: <Color>[Color(0xFFE03434), Color(0xFFF7F9FC), Color(0xFFFFCB05)],
+    light: SkinSurfaces(
+      page: Color(0xFFF0F4FA),
+      card: Color(0xFAFFFFFF),
+      block: Color(0xF2EDF2F9),
+      inset: Color(0xFFE3EAF5),
+      fg: Color(0xFF1B2430),
+      muted: Color(0xFF556578),
+      line: Color(0x472A75BB),
+      primary: Color(0xFFD62E2E),
+      accent: Color(0xFF2669A8),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF161A24),
+      card: Color(0xF0202636),
+      block: Color(0xEB2A3245),
+      inset: Color(0xFF11141C),
+      fg: Color(0xFFF4F7FC),
+      muted: Color(0xFFAAB6C8),
+      line: Color(0x52FFCB05),
+      primary: Color(0xFFFF5E57),
+      accent: Color(0xFFFFCB05),
+    ),
+    radius: 1.0,
+    motion: 0.9,
+    motionKind: SkinMotion.spring,
+    ambient: true,
+    glow: Color(0xFFFFCB05),
+  );
+
+  static const animalcrossing = BlueSkin(
+    id: BlueSkinId.animalcrossing,
+    name: '无人岛物语',
+    era: '狸克手帐 · 2020',
+    windows: false,
+    group: SkinGroup.gaming,
+    primary: Color(0xFF2EA374),
+    accent: Color(0xFFC88A55),
+    success: Color(0xFF2EA374),
+    warn: Color(0xFFE5A436),
+    danger: Color(0xFFE06358),
+    violet: Color(0xFF8C7AE6),
+    neutral: Color(0xFF7A7364),
+    onPrimary: Color(0xFFFFFFFF),
+    gradPrimary: <Color>[Color(0xFF54C998), Color(0xFF289669)],
+    gradRun: <Color>[Color(0xFF58C7D6), Color(0xFF2EA374)],
+    edge: SkinEdge.petal,
+    preview: <Color>[Color(0xFFFDF6E4), Color(0xFF36B37E), Color(0xFFC88A55)],
+    light: SkinSurfaces(
+      page: Color(0xFFF9F2DE),
+      card: Color(0xFAFFFDF7),
+      block: Color(0xF2F5EBD0),
+      inset: Color(0xFFEDE0BF),
+      fg: Color(0xFF3D3122),
+      muted: Color(0xFF786851),
+      line: Color(0x4D2EA374),
+      primary: Color(0xFF248F64),
+      accent: Color(0xFFB87842),
+    ),
+    dark: SkinSurfaces(
+      page: Color(0xFF17221E),
+      card: Color(0xF0202F2A),
+      block: Color(0xEB293D36),
+      inset: Color(0xFF121B18),
+      fg: Color(0xFFF5F3EA),
+      muted: Color(0xFFAEC4B9),
+      line: Color(0x4D54C998),
+      primary: Color(0xFF5AD4A1),
+      accent: Color(0xFFE5AA70),
+    ),
+    radius: 1.3,
+    motion: 1.08,
+    motionKind: SkinMotion.spring,
+    ambient: true,
+    glow: Color(0xFF5AD4A1),
+  );
+
   static const List<BlueSkin> all = <BlueSkin>[
     aurora,
     glass,
@@ -1161,6 +1626,16 @@ abstract final class BlueSkins {
     metro,
     win10,
     win11,
+    cinnamoroll,
+    melody,
+    kuromi,
+    pompompurin,
+    paladin,
+    rct,
+    minecraft,
+    zelda,
+    pokemon,
+    animalcrossing,
   ];
 
   static BlueSkin of(String? name) {
