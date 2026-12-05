@@ -108,6 +108,36 @@ SelfUpdateAsset? selfUpdateAssetFor(Abi abi, {required bool replaceable}) {
   };
 }
 
+typedef DownloadableReleaseAsset = ({SelfUpdateAsset asset, bool autoInstall});
+
+DownloadableReleaseAsset? releaseDownloadAssetFor(
+  Abi abi, {
+  required bool replaceable,
+}) {
+  final autoAsset = selfUpdateAssetFor(abi, replaceable: replaceable);
+  if (autoAsset != null) {
+    return (asset: autoAsset, autoInstall: true);
+  }
+  SelfUpdateAsset portable(ReleaseArch arch) => (
+    os: ReleaseOs.windows,
+    arch: arch,
+    form: ReleaseForm.portable,
+    extension: 'zip',
+  );
+  SelfUpdateAsset dmg(ReleaseArch arch) =>
+      (os: ReleaseOs.macos, arch: arch, form: null, extension: 'dmg');
+  return switch (abi) {
+    Abi.windowsX64 => (asset: portable(ReleaseArch.amd64), autoInstall: false),
+    Abi.windowsArm64 => (
+      asset: portable(ReleaseArch.arm64),
+      autoInstall: false,
+    ),
+    Abi.macosArm64 => (asset: dmg(ReleaseArch.arm64), autoInstall: false),
+    Abi.macosX64 => (asset: dmg(ReleaseArch.amd64), autoInstall: false),
+    _ => null,
+  };
+}
+
 String updateAssetName(String tag, SelfUpdateAsset asset) {
   return releaseAssetName(
     version: releaseVersionOfTag(tag),
@@ -132,7 +162,10 @@ final _checksumLine = RegExp(r'^([0-9a-fA-F]{64}) [ *](.+)$');
 String? releaseChecksum(String sums, String name) {
   for (final line in const LineSplitter().convert(sums)) {
     final match = _checksumLine.firstMatch(line.trim());
-    if (match != null && match[2] == name) {
+    if (match == null) continue;
+    final raw = match[2]!;
+    final file = raw.startsWith('./') ? raw.substring(2) : raw;
+    if (file == name) {
       return match[1]!.toLowerCase();
     }
   }

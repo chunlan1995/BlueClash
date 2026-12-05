@@ -216,7 +216,14 @@ jobs:
           pattern: 'custom-*'
           merge-multiple: true
       - name: SHA256SUMS
-        run: cd ./dist && sha256sum ./* > SHA256SUMS.txt && ls -lh
+        env:
+          APP_VER: '${{ needs.version.outputs.ver }}'
+        run: |
+          cd ./dist
+          rm -f BlueClash-*-SHA256SUMS SHA256SUMS.txt
+          sha256sum BlueClash-* > "BlueClash-${APP_VER}-SHA256SUMS"
+          cp "BlueClash-${APP_VER}-SHA256SUMS" SHA256SUMS.txt
+          cat "BlueClash-${APP_VER}-SHA256SUMS" && ls -lh
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.ver }}

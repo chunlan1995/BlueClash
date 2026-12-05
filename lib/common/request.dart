@@ -224,6 +224,31 @@ class Request {
     return {'tag_name': segments[tagIndex]};
   }
 
+  Future<String?> _fetchExpectedChecksum({
+    required String tag,
+    required String name,
+    CancelToken? cancelToken,
+  }) async {
+    final primary = updateChecksumsName(tag);
+    for (final checksums in <String>[primary, 'SHA256SUMS.txt']) {
+      try {
+        final sums = await _releaseFile(
+          checksums,
+          () => releaseDio.getUri<String>(
+            releaseAssetUri(tag, checksums),
+            options: Options(responseType: ResponseType.plain),
+            cancelToken: cancelToken,
+          ),
+        );
+        final hit = releaseChecksum(sums.data ?? '', name);
+        if (hit != null) return hit;
+      } on ReleaseFileMissingException {
+        continue;
+      }
+    }
+    return null;
+  }
+
   Future<String> downloadVerifiedRelease({
     required String tag,
     required String name,
@@ -231,16 +256,11 @@ class Request {
     ProgressCallback? onReceiveProgress,
     CancelToken? cancelToken,
   }) async {
-    final checksums = updateChecksumsName(tag);
-    final sums = await _releaseFile(
-      checksums,
-      () => releaseDio.getUri<String>(
-        releaseAssetUri(tag, checksums),
-        options: Options(responseType: ResponseType.plain),
-        cancelToken: cancelToken,
-      ),
+    final expected = await _fetchExpectedChecksum(
+      tag: tag,
+      name: name,
+      cancelToken: cancelToken,
     );
-    final expected = releaseChecksum(sums.data ?? '', name);
     if (expected == null) {
       throw ReleaseFileMissingException(name);
     }

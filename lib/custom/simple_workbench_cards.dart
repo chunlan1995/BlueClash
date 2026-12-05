@@ -115,26 +115,34 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
     bool tunOn,
     bool isDesktop,
   ) {
+    final updBanner = _updateOverviewBanner(c);
     if (isDesktop) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: <Widget>[
-          Expanded(
-            child: RepaintBoundary(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 400),
-                child: _statusCard(c, st, richSubs, run, sysPx, tunOn),
+          updBanner,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 14,
+            children: <Widget>[
+              Expanded(
+                child: RepaintBoundary(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 400),
+                    child: _statusCard(c, st, richSubs, run, sysPx, tunOn),
+                  ),
+                ),
               ),
-            ),
-          ),
-          Expanded(
-            child: RepaintBoundary(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 400),
-                child: _fallbackAndWhoamiCard(c, st, richSubs),
+              Expanded(
+                child: RepaintBoundary(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 400),
+                    child: _fallbackAndWhoamiCard(c, st, richSubs),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ],
       );
@@ -143,6 +151,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 14,
       children: <Widget>[
+        updBanner,
         RepaintBoundary(child: _statusCard(c, st, richSubs, run, sysPx, tunOn)),
         RepaintBoundary(child: _fallbackAndWhoamiCard(c, st, richSubs)),
       ],
@@ -8103,6 +8112,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
         );
       }
 
+      final updateCard = _updateSettingsCard(c, sysCfg.autoCheckUpdate);
       if (isDesktop && hotKeyCard != null) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -8120,7 +8130,13 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                     children: <Widget>[backupCard, themeCard],
                   ),
                 ),
-                Expanded(child: bootCard),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 14,
+                    children: <Widget>[updateCard, bootCard],
+                  ),
+                ),
               ],
             ),
             hotKeyCard,
@@ -8131,6 +8147,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: <Widget>[
+          updateCard,
           _skinGalleryCard(c),
           backupCard,
           themeCard,

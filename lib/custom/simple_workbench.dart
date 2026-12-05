@@ -23,6 +23,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import 'blue_skin.dart';
 import 'blue_skin_paint.dart';
+import 'blue_updater.dart';
 import 'blueclash_bridge.dart';
 import 'smart_guardian.dart';
 part 'simple_workbench_cards.dart';
@@ -1535,14 +1536,59 @@ class _AdaptiveGlassDock extends StatelessWidget {
                                                 milliseconds: 220,
                                               ),
                                               curve: Curves.easeOutCubic,
-                                              child: GlyphIcon(
-                                                spec.glyph,
-                                                size: isDesktop ? 19.5 : 17.5,
-                                                color: sel
-                                                    ? (dk ? _cD : _cB)
-                                                    : idleFg,
-                                                fill: sel ? 1 : 0,
-                                              ),
+                                              child: i == 7
+                                                  ? ListenableBuilder(
+                                                      listenable:
+                                                          BlueUpdater.instance,
+                                                      builder: (_, _) => Stack(
+                                                        clipBehavior: Clip.none,
+                                                        children: <Widget>[
+                                                          GlyphIcon(
+                                                            spec.glyph,
+                                                            size: isDesktop
+                                                                ? 19.5
+                                                                : 17.5,
+                                                            color: sel
+                                                                ? (dk
+                                                                      ? _cD
+                                                                      : _cB)
+                                                                : idleFg,
+                                                            fill: sel ? 1 : 0,
+                                                          ),
+                                                          if (BlueUpdater
+                                                              .instance
+                                                              .hasUpdate)
+                                                            Positioned(
+                                                              right: -3,
+                                                              top: -2,
+                                                              child: SizedBox.square(
+                                                                dimension: 7,
+                                                                child: DecoratedBox(
+                                                                  decoration: ShapeDecoration(
+                                                                    color:
+                                                                        BlueUpdater.instance.phase ==
+                                                                            BlueUpdatePhase.ready
+                                                                        ? _cP
+                                                                        : _cR,
+                                                                    shape:
+                                                                        const CircleBorder(),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                        ],
+                                                      ),
+                                                    )
+                                                  : GlyphIcon(
+                                                      spec.glyph,
+                                                      size: isDesktop
+                                                          ? 19.5
+                                                          : 17.5,
+                                                      color: sel
+                                                          ? (dk ? _cD : _cB)
+                                                          : idleFg,
+                                                      fill: sel ? 1 : 0,
+                                                    ),
                                             ),
                                           ),
                                           FittedBox(
@@ -1637,6 +1683,8 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   String _toastKind = 'info';
   Timer? _toastTimer;
   Timer? _toastClearTimer;
+  Timer? _autoUpdTimer;
+  bool _prevRunForUpd = false;
   bool _collapseHybrid = false;
   bool _collapseSingleSubs = false;
   final Set<int> _expandedSubIds = <int>{};
@@ -1915,6 +1963,15 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
+        _autoUpdTimer?.cancel();
+        _autoUpdTimer = Timer(const Duration(seconds: 3), () {
+          if (!mounted) return;
+          unawaited(
+            BlueUpdater.instance.maybeAutoCheck(
+              enabled: _FB.isAutoCheckUpdate(ref),
+            ),
+          );
+        });
         _blPollTimer = Timer.periodic(const Duration(milliseconds: 1600), (_) {
           if (!mounted) return;
           if (_bTab == 6 && !_blAddOpen) {
@@ -1971,6 +2028,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     _qrTimer?.cancel();
     _toastTimer?.cancel();
     _toastClearTimer?.cancel();
+    _autoUpdTimer?.cancel();
     _blPollTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onHkKeyEvent);
     for (final c in <TextEditingController>[
@@ -3562,6 +3620,21 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             }
           });
         }
+      }
+      if (run && !_prevRunForUpd) {
+        _prevRunForUpd = true;
+        _autoUpdTimer?.cancel();
+        _autoUpdTimer = Timer(const Duration(seconds: 3), () {
+          if (!mounted) return;
+          unawaited(
+            BlueUpdater.instance.maybeAutoCheck(
+              enabled: _FB.isAutoCheckUpdate(ref),
+              onProxyConnected: true,
+            ),
+          );
+        });
+      } else if (!run && _prevRunForUpd) {
+        _prevRunForUpd = false;
       }
       const titles = _kTabTitles;
       return Surface(

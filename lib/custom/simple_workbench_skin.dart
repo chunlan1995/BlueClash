@@ -3029,4 +3029,446 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
       ),
     );
   }
+
+  Future<void> _onCheckUpdateTap() async {
+    unawaited(HapticFeedback.selectionClick());
+    final upd = BlueUpdater.instance;
+    final found = await upd.checkForUpdates(manual: true);
+    if (!mounted) return;
+    if (found && upd.latest != null) {
+      _FB.showBannerMsg('发现新版本 ${upd.latest!.tag}', kind: 'success');
+    } else if (upd.phase == BlueUpdatePhase.upToDate) {
+      _FB.showBannerMsg('当前已是最新版本 ${upd.currentVersionLabel}', kind: 'success');
+    } else if (upd.errorMessage != null) {
+      _FB.showBannerMsg(upd.errorMessage!, kind: 'error');
+    }
+  }
+
+  Future<void> _onDownloadUpdateTap() async {
+    unawaited(HapticFeedback.selectionClick());
+    final upd = BlueUpdater.instance;
+    final ok = await upd.downloadLatest();
+    if (!mounted) return;
+    if (ok) {
+      _FB.showBannerMsg('更新包已校验完成，点击立即安装', kind: 'success');
+    } else if (upd.phase == BlueUpdatePhase.error && upd.errorMessage != null) {
+      _FB.showBannerMsg(upd.errorMessage!, kind: 'error');
+    }
+  }
+
+  Future<void> _onInstallUpdateTap() async {
+    unawaited(HapticFeedback.mediumImpact());
+    final res = await BlueUpdater.instance.installDownloaded(
+      onExit: () => _FB.exitForUpdate(ref),
+    );
+    if (!mounted) return;
+    _FB.showBannerMsg(res.message, kind: res.ok ? 'success' : 'error');
+  }
+
+  Widget _updateProgressBar(BuildContext c, double? pct, Color accent) {
+    final v = (pct ?? 0.0).clamp(0.0, 1.0);
+    return ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(99),
+      child: SizedBox(
+        height: 5,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            ColoredBox(color: _fg(c).withValues(alpha: _isDk(c) ? 0.14 : 0.08)),
+            FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: pct == null ? 0.25 : math.max(v, 0.03),
+              child: ColoredBox(color: accent),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _updateOverviewBanner(BuildContext c) => RepaintBoundary(
+    child: ListenableBuilder(
+      listenable: BlueUpdater.instance,
+      builder: (ctx, _) {
+        final upd = BlueUpdater.instance;
+        final info = upd.latest;
+        if (!upd.showBanner || info == null) return const SizedBox.shrink();
+        final phase = upd.phase;
+        final dk = _isDk(ctx);
+        final isReady = phase == BlueUpdatePhase.ready;
+        final isDl =
+            phase == BlueUpdatePhase.downloading ||
+            phase == BlueUpdatePhase.staging;
+        final isInst = phase == BlueUpdatePhase.installing;
+        final accent = isReady ? _cP : _cB;
+        final pct = upd.progress;
+        final pctTxt = pct != null ? '${(pct * 100).round()}%' : '...';
+        final subTxt = switch (phase) {
+          BlueUpdatePhase.downloading =>
+            upd.totalBytes > 0
+                ? '正在下载 ${info.tag} · ${fmtBytes(upd.receivedBytes)} / ${fmtBytes(upd.totalBytes)} ($pctTxt)'
+                : '正在下载 ${info.tag} · ${fmtBytes(upd.receivedBytes)}',
+          BlueUpdatePhase.staging => '正在校验并准备安装包...',
+          BlueUpdatePhase.ready =>
+            info.autoInstall
+                ? '更新包 SHA-256 校验通过，点击立即安装并重启'
+                : '更新包 SHA-256 校验通过，点击打开安装包完成更新',
+          BlueUpdatePhase.installing => '正在启动更新程序...',
+          _ => info.shortSummary,
+        };
+        return DecoratedBox(
+          decoration: _rBox(
+            _cardBg(ctx),
+            20,
+            role: SkinRole.card,
+            border: accent.withValues(alpha: dk ? 0.45 : 0.35),
+            borderWidth: 1.15,
+            shadows: _e1Shadows(ctx),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 9,
+              children: <Widget>[
+                Row(
+                  spacing: 10,
+                  children: <Widget>[
+                    DecoratedBox(
+                      decoration: _rBox(
+                        accent.withValues(alpha: dk ? 0.22 : 0.13),
+                        12,
+                      ),
+                      child: SizedBox.square(
+                        dimension: 34,
+                        child: Center(
+                          child: GlyphIcon(
+                            isReady
+                                ? AppGlyphs.verified
+                                : isDl
+                                ? AppGlyphs.arrowDown
+                                : AppGlyphs.autoCheckUpdate,
+                            size: 17,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: _caS,
+                        spacing: 2,
+                        children: <Widget>[
+                          Row(
+                            spacing: 6,
+                            children: <Widget>[
+                              Flexible(
+                                child: Text(
+                                  isReady
+                                      ? '新版 ${info.tag} 已就绪'
+                                      : '发现新版本 ${info.tag}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _sC1(ctx),
+                                ),
+                              ),
+                              _badge(ctx, upd.currentVersionLabel, _cN),
+                            ],
+                          ),
+                          Text(
+                            subTxt,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _sC2(
+                              ctx,
+                              b: false,
+                            ).copyWith(color: _mu(ctx)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isDl)
+                      _pBtn(
+                        ctx,
+                        '取消',
+                        upd.cancelDownload,
+                        active: false,
+                        height: 32,
+                        padding: _ehv(10, 0),
+                      )
+                    else if (isReady)
+                      _pBtn(
+                        ctx,
+                        info.autoInstall ? '立即安装' : '打开安装包',
+                        () => unawaited(_onInstallUpdateTap()),
+                        active: true,
+                        activeColor: _cP,
+                        height: 32,
+                        padding: _ehv(12, 0),
+                      )
+                    else if (isInst)
+                      _badge(ctx, '安装中', _cP)
+                    else ...<Widget>[
+                      _pBtn(
+                        ctx,
+                        info.canDownload ? '下载更新' : '前往下载',
+                        () => unawaited(_onDownloadUpdateTap()),
+                        active: true,
+                        activeColor: _cB,
+                        height: 32,
+                        padding: _ehv(11, 0),
+                      ),
+                      GestureDetector(
+                        behavior: _hOp,
+                        onTap: upd.dismissBanner,
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: GlyphIcon(
+                            AppGlyphs.close,
+                            size: 15,
+                            color: _mu(ctx),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (isDl) _updateProgressBar(ctx, pct, accent),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+
+  Widget _updateSettingsCard(BuildContext c, bool autoCheck) => RepaintBoundary(
+    child: ListenableBuilder(
+      listenable: BlueUpdater.instance,
+      builder: (ctx, _) {
+        final upd = BlueUpdater.instance;
+        final info = upd.latest;
+        final phase = upd.phase;
+        final isBusy = upd.isBusy;
+        final isDl =
+            phase == BlueUpdatePhase.downloading ||
+            phase == BlueUpdatePhase.staging;
+        final isReady = phase == BlueUpdatePhase.ready;
+        final pct = upd.progress;
+        final (statusTxt, statusCol) = switch (phase) {
+          BlueUpdatePhase.checking => ('检查中', _cB),
+          BlueUpdatePhase.upToDate => ('已是最新', _cP),
+          BlueUpdatePhase.available => ('新版本 ${info?.tag ?? ''}', _cB),
+          BlueUpdatePhase.downloading => (
+            pct != null ? '下载 ${(pct * 100).round()}%' : '下载中',
+            _cB,
+          ),
+          BlueUpdatePhase.staging => ('校验准备中', _cW),
+          BlueUpdatePhase.ready => ('已就绪', _cP),
+          BlueUpdatePhase.installing => ('安装中', _cP),
+          BlueUpdatePhase.error => ('检查/更新异常', _cR),
+          BlueUpdatePhase.idle => (upd.currentVersionLabel, _cN),
+        };
+        return DecoratedBox(
+          decoration: _cardDeco(ctx),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              children: <Widget>[
+                Row(
+                  mainAxisAlignment: _mSB,
+                  spacing: 8,
+                  children: <Widget>[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 7,
+                      children: <Widget>[
+                        Text('软件更新', style: _sSb(ctx)),
+                        _badge(ctx, upd.currentVersionLabel, _cN),
+                      ],
+                    ),
+                    Flexible(
+                      child: _badge(ctx, statusTxt, statusCol, dot: true),
+                    ),
+                  ],
+                ),
+                if (info != null)
+                  DecoratedBox(
+                    decoration: _blockDeco(ctx, r: 14),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 6,
+                        children: <Widget>[
+                          Row(
+                            mainAxisAlignment: _mSB,
+                            spacing: 8,
+                            children: <Widget>[
+                              Flexible(
+                                child: Text(
+                                  '${info.title}${info.assetSize != null ? ' · ${fmtBytes(info.assetSize!)}' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _sC1(ctx),
+                                ),
+                              ),
+                              if (info.assetName != null)
+                                _badge(
+                                  ctx,
+                                  info.autoInstall ? '自动安装' : '便携/手动包',
+                                  _cD,
+                                ),
+                            ],
+                          ),
+                          for (final line in info.notes.take(4))
+                            Text(
+                              '• $line',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: _sC2(
+                                ctx,
+                                b: false,
+                              ).copyWith(color: _mu(ctx), height: 1.35),
+                            ),
+                          if (isDl) ...<Widget>[
+                            _updateProgressBar(ctx, pct, _cB),
+                            Text(
+                              phase == BlueUpdatePhase.staging
+                                  ? '正在校验 SHA-256 并解压准备安装...'
+                                  : upd.totalBytes > 0
+                                  ? '已下载 ${fmtBytes(upd.receivedBytes)} / ${fmtBytes(upd.totalBytes)}'
+                                  : '已下载 ${fmtBytes(upd.receivedBytes)}',
+                              style: _sC2(
+                                ctx,
+                                b: false,
+                              ).copyWith(color: _mu(ctx)),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  )
+                else if (phase == BlueUpdatePhase.error &&
+                    upd.errorMessage != null)
+                  DecoratedBox(
+                    decoration: _rBox(
+                      _cR.withValues(alpha: _isDk(ctx) ? 0.16 : 0.08),
+                      13,
+                      border: _cR.withValues(alpha: 0.35),
+                    ),
+                    child: Padding(
+                      padding: _ehv(12, 9),
+                      child: Text(
+                        upd.errorMessage!,
+                        style: _sC2(ctx, b: false).copyWith(color: _cR),
+                      ),
+                    ),
+                  )
+                else
+                  _txt(
+                    ctx,
+                    phase == BlueUpdatePhase.upToDate
+                        ? '当前已安装最新正式版（GitHub Releases 自动同步）'
+                        : '自动读取 GitHub Releases 最新版本，校验 SHA-256 后一键下载安装',
+                    cap: true,
+                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    if (isDl)
+                      _pBtn(
+                        ctx,
+                        '取消下载',
+                        upd.cancelDownload,
+                        glyph: AppGlyphs.close,
+                        active: true,
+                        activeColor: _cR,
+                        height: 34,
+                      )
+                    else if (isReady && info != null)
+                      _pBtn(
+                        ctx,
+                        info.autoInstall ? '立即安装并重启' : '打开更新包',
+                        () => unawaited(_onInstallUpdateTap()),
+                        glyph: AppGlyphs.verified,
+                        active: true,
+                        activeColor: _cP,
+                        height: 34,
+                      )
+                    else if (info != null)
+                      _pBtn(
+                        ctx,
+                        info.canDownload
+                            ? '拉取并下载 ${info.tag}'
+                            : '前往 Release 下载',
+                        () => unawaited(_onDownloadUpdateTap()),
+                        glyph: AppGlyphs.arrowDown,
+                        active: true,
+                        activeColor: _cB,
+                        height: 34,
+                      ),
+                    if (!isDl)
+                      _pBtn(
+                        ctx,
+                        phase == BlueUpdatePhase.checking ? '检查中...' : '检查更新',
+                        isBusy ? null : () => unawaited(_onCheckUpdateTap()),
+                        glyph: AppGlyphs.refresh,
+                        active: info == null,
+                        activeColor: _cB,
+                        height: 34,
+                      ),
+                    _pBtn(
+                      ctx,
+                      'Release 页面',
+                      () => unawaited(upd.openReleasePage()),
+                      glyph: AppGlyphs.openExternal,
+                      height: 34,
+                    ),
+                  ],
+                ),
+                DecoratedBox(
+                  decoration: _blockDeco(ctx, r: 15),
+                  child: SizedBox(
+                    height: 44,
+                    child: Padding(
+                      padding: _ehv(13, 0),
+                      child: Row(
+                        spacing: 10,
+                        children: <Widget>[
+                          GlyphIcon(
+                            AppGlyphs.autoCheckUpdate,
+                            size: 16,
+                            color: autoCheck ? _cB : _mu(ctx),
+                          ),
+                          Expanded(
+                            child: Text(
+                              '启动时自动检查更新',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _sC1(ctx),
+                            ),
+                          ),
+                          _sw(autoCheck, _cB, () {
+                            HapticFeedback.selectionClick();
+                            _FB.updateSysSetting(
+                              ref,
+                              autoCheckUpdate: !autoCheck,
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }

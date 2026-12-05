@@ -1741,6 +1741,7 @@ class BlueClashBridge {
     bool minimizeOnExit,
     bool showTrayTitle,
     bool notifStop,
+    bool autoCheckUpdate,
   })
   watchSysSettings(WidgetRef ref) => ref.watch(
     appSettingProvider.select(
@@ -1751,9 +1752,14 @@ class BlueClashBridge {
         minimizeOnExit: x.minimizeOnExit,
         showTrayTitle: x.showTrayTitle,
         notifStop: x.showNotificationStopAction,
+        autoCheckUpdate: x.autoCheckUpdate,
       ),
     ),
   );
+  static bool isAutoCheckUpdate(WidgetRef ref) =>
+      ref.read(appSettingProvider).autoCheckUpdate;
+  static Future<void> exitForUpdate(WidgetRef ref) =>
+      ref.read(systemActionProvider.notifier).handleExit();
   static void updateSysSetting(
     WidgetRef ref, {
     bool? autoLaunch,
@@ -1762,6 +1768,7 @@ class BlueClashBridge {
     bool? minimizeOnExit,
     bool? showTrayTitle,
     bool? notifStop,
+    bool? autoCheckUpdate,
   }) {
     ref
         .read(appSettingProvider.notifier)
@@ -1774,6 +1781,7 @@ class BlueClashBridge {
             showTrayTitle: showTrayTitle ?? s.showTrayTitle,
             showNotificationStopAction:
                 notifStop ?? s.showNotificationStopAction,
+            autoCheckUpdate: autoCheckUpdate ?? s.autoCheckUpdate,
           ),
         );
   }
