@@ -163,7 +163,15 @@ extension type CoreController._(CoreHandlerInterface _interface)
     if (preloadInvoke == null) {
       return _interface.setupConfig(params);
     }
-    await (_interface.setupConfig(params), preloadInvoke()).wait;
+    try {
+      await (_interface.setupConfig(params), preloadInvoke()).wait;
+    } on ParallelWaitError<(void, void), (AsyncError?, AsyncError?)> catch (e) {
+      final first = e.errors.$1 ?? e.errors.$2;
+      if (first != null) {
+        Error.throwWithStackTrace(first.error, first.stackTrace);
+      }
+      rethrow;
+    }
   }
 
   Future<List<Group>> getProxiesGroups({

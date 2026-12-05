@@ -24,15 +24,34 @@ class CoreAction extends _$CoreAction {
 
   Future<void> startCore() async {
     ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
-    try {
-      final result = await startLifecycle();
-      await _applyLifecycleResult(result);
-    } catch (error) {
-      _markStopped(error);
-      dialogs.showBanner(
-        ref.read(coreStopReasonProvider) ?? '',
-        level: BannerLevel.error,
-      );
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final result = attempt == 0
+            ? await startLifecycle()
+            : await restartLifecycle();
+        await _applyLifecycleResult(result);
+        return;
+      } catch (error) {
+        final transient =
+            attempt == 0 &&
+            error is CoreMethodException &&
+            error.isCoreUnavailable;
+        if (transient) {
+          commonPrint.log(
+            'Transient Core start disconnect, retrying once: '
+            '${compactError(error)}',
+            logLevel: LogLevel.warning,
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          continue;
+        }
+        _markStopped(error);
+        dialogs.showBanner(
+          ref.read(coreStopReasonProvider) ?? '',
+          level: BannerLevel.error,
+        );
+        return;
+      }
     }
   }
 

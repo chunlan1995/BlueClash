@@ -601,7 +601,8 @@ class SetupAction extends _$SetupAction {
     final isCustom = setupState.profileType == ProfileType.custom;
     final scriptContent = isCustom ? null : await setupState.script?.content;
     final hasScript = scriptContent?.isNotEmpty == true;
-    final profileBase = !BlueClashBridge.simpleTakeover && !isCustom && !hasScript
+    final profileBase =
+        !BlueClashBridge.simpleTakeover && !isCustom && !hasScript
         ? await _core.getProfileBase(profileId)
         : null;
     Map<String, dynamic> rawConfig = isCustom
@@ -937,11 +938,22 @@ class SetupAction extends _$SetupAction {
               );
             }
           }
+          Future<void> pushSetup() => _core.setupConfig(
+            params: setupParams,
+            preloadInvoke: preloadInvoke,
+          );
           try {
-            await _core.setupConfig(
-              params: setupParams,
-              preloadInvoke: preloadInvoke,
-            );
+            try {
+              await pushSetup();
+            } on CoreMethodException catch (error) {
+              if (error.code == 'core_error' &&
+                  error.message == 'not initialized') {
+                await ref.read(coreActionProvider.notifier).initCore();
+                await pushSetup();
+              } else {
+                rethrow;
+              }
+            }
           } on CoreMethodException catch (error) {
             if (error.code != 'config_rejected') {
               rethrow;

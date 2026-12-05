@@ -215,6 +215,32 @@ void main() {
       await setupFuture;
       expect(completed, isTrue);
     });
+
+    test(
+      'setupConfig unwraps ParallelWaitError into the underlying CoreMethodException',
+      () async {
+        const params = SetupParams(
+          selectedMap: {},
+          options: CoreOptions(testUrl: 'http://x.com'),
+        );
+        const coreError = CoreMethodException(
+          code: 'core_error',
+          message: 'not initialized',
+        );
+        when(
+          () => mock.setupConfig(params),
+        ).thenAnswer((_) => Future<void>.error(coreError));
+
+        await expectLater(
+          controller.setupConfig(params: params, preloadInvoke: () async {}),
+          throwsA(
+            isA<CoreMethodException>()
+                .having((e) => e.code, 'code', 'core_error')
+                .having((e) => e.message, 'message', 'not initialized'),
+          ),
+        );
+      },
+    );
   });
 
   group('proxy methods', () {

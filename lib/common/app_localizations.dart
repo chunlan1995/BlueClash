@@ -1,3 +1,5 @@
+import 'dart:async' show AsyncError, ParallelWaitError;
+
 import 'package:blue_clash/common/constant.dart';
 import 'package:blue_clash/common/exception.dart';
 import 'package:blue_clash/common/network_error.dart';
@@ -142,6 +144,15 @@ String? coreLaunchBlockedMessage(
 }
 
 String userFacingErrorMessage(Object error, AppLocalizations appLocalizations) {
+  if (error is ParallelWaitError) {
+    final errors = error.errors;
+    if (errors is (AsyncError?, AsyncError?)) {
+      final first = errors.$1 ?? errors.$2;
+      if (first != null) {
+        return userFacingErrorMessage(first.error, appLocalizations);
+      }
+    }
+  }
   return networkErrorMessage(error, appLocalizations) ??
       coreLaunchBlockedMessage(error, appLocalizations) ??
       switch (error) {

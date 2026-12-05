@@ -180,7 +180,8 @@ class Bootstrap {
       );
     }
     await _container.read(coreActionProvider.notifier).startCore();
-    if (!_bootDecision.isDegraded) {
+    if (!_bootDecision.isDegraded &&
+        _container.read(coreStatusProvider) == CoreStatus.connected) {
       await _container.read(setupActionProvider.notifier).initStatus();
     }
     _container.read(initProvider.notifier).value = true;
