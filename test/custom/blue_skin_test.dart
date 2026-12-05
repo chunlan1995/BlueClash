@@ -1,9 +1,12 @@
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:blue_clash/common/common.dart';
 import 'package:blue_clash/custom/blue_skin.dart';
 import 'package:blue_clash/custom/blue_skin_paint.dart';
 import 'package:blue_clash/custom/blue_skin_window_header.dart';
+import 'package:blue_clash/custom/blueclash_bridge.dart';
 import 'package:blue_clash/ui/icons/icons.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -255,4 +258,258 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  test('every kawaii and gaming IP skin provides a dedicated SkinEmblem', () {
+    final ipSkins = BlueSkins.all.where(
+      (s) =>
+          s.resolvedGroup == SkinGroup.kawaii ||
+          s.resolvedGroup == SkinGroup.gaming,
+    );
+    expect(ipSkins.length, 10);
+    for (final s in ipSkins) {
+      expect(hasSkinEmblem(s.id), isTrue, reason: '${s.id} should have emblem');
+    }
+    expect(hasSkinEmblem(BlueSkinId.aurora), isFalse);
+  });
+
+  test(
+    'custom background upload validation, install, clamping and cleanup',
+    () async {
+      final tmpDir = Directory.systemTemp.createTempSync('blueclash_bg_test_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+
+      final pngBytes = Uint8List.fromList(<int>[
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        0x00,
+        0x00,
+        0x00,
+        0x0D,
+        0x49,
+        0x48,
+        0x44,
+        0x52,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x08,
+        0x06,
+        0x00,
+        0x00,
+        0x00,
+        0x1F,
+        0x15,
+        0xC4,
+        0x89,
+        0x00,
+        0x00,
+        0x00,
+        0x0D,
+        0x49,
+        0x44,
+        0x41,
+        0x54,
+        0x78,
+        0x9C,
+        0x63,
+        0x60,
+        0x60,
+        0x60,
+        0xF8,
+        0x0F,
+        0x00,
+        0x01,
+        0x04,
+        0x01,
+        0x00,
+        0x5B,
+        0x9E,
+        0x2E,
+        0x0C,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x49,
+        0x45,
+        0x4E,
+        0x44,
+        0xAE,
+        0x42,
+        0x60,
+        0x82,
+      ]);
+
+      expect(BlueClashBridge.detectImageExtension(pngBytes), 'png');
+      expect(
+        BlueClashBridge.detectImageExtension(
+          Uint8List.fromList(<int>[
+            0x00,
+            0x01,
+            0x02,
+            0x03,
+            0x04,
+            0x05,
+            0x06,
+            0x07,
+            0x08,
+            0x09,
+            0x0A,
+            0x0B,
+          ]),
+        ),
+        isNull,
+      );
+
+      final bad = await BlueClashBridge.installCustomBgBytes(
+        Uint8List.fromList(<int>[1, 2, 3, 4]),
+        homeOverride: tmpDir,
+      );
+      expect(bad.ok, isFalse);
+
+      final ok = await BlueClashBridge.installCustomBgBytes(
+        pngBytes,
+        homeOverride: tmpDir,
+      );
+      expect(ok.ok, isTrue);
+      final ctrl = BlueSkinController.instance;
+      expect(ctrl.hasCustomBg, isTrue);
+      expect(File(ctrl.customBgPath!).existsSync(), isTrue);
+
+      ctrl.setCustomBgOpacity(1.5);
+      expect(ctrl.customBgOpacity, 0.95);
+      ctrl.setCustomBgOpacity(0.01);
+      expect(ctrl.customBgOpacity, 0.15);
+      ctrl.setCustomBgBlur(25);
+      expect(ctrl.customBgBlur, 18.0);
+      ctrl.setCustomBgBlur(-2);
+      expect(ctrl.customBgBlur, 0.0);
+
+      await BlueClashBridge.clearCustomBg(homeOverride: tmpDir);
+      expect(ctrl.hasCustomBg, isFalse);
+      expect(tmpDir.listSync(), isEmpty);
+    },
+  );
+
+  testWidgets('SkinEmblem and SkinBackdrop custom background render cleanly', (
+    tester,
+  ) async {
+    final tmpDir = Directory.systemTemp.createTempSync('blueclash_bg_w_');
+    addTearDown(() => tmpDir.deleteSync(recursive: true));
+    final imgFile = File('${tmpDir.path}/bg.png')
+      ..writeAsBytesSync(<int>[
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        0x00,
+        0x00,
+        0x00,
+        0x0D,
+        0x49,
+        0x48,
+        0x44,
+        0x52,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x08,
+        0x06,
+        0x00,
+        0x00,
+        0x00,
+        0x1F,
+        0x15,
+        0xC4,
+        0x89,
+        0x00,
+        0x00,
+        0x00,
+        0x0D,
+        0x49,
+        0x44,
+        0x41,
+        0x54,
+        0x78,
+        0x9C,
+        0x63,
+        0x60,
+        0x60,
+        0x60,
+        0xF8,
+        0x0F,
+        0x00,
+        0x01,
+        0x04,
+        0x01,
+        0x00,
+        0x5B,
+        0x9E,
+        0x2E,
+        0x0C,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x49,
+        0x45,
+        0x4E,
+        0x44,
+        0xAE,
+        0x42,
+        0x60,
+        0x82,
+      ]);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: SkinBackdrop(
+                skin: BlueSkins.cinnamoroll,
+                dark: false,
+                page: const Color(0xFFE8F5FF),
+                animate: false,
+                customBgPath: imgFile.path,
+                customBgOpacity: 0.65,
+                customBgBlur: 4.0,
+                customBgRev: 1,
+              ),
+            ),
+            Wrap(
+              children: <Widget>[
+                for (final s in BlueSkins.all.where((x) => hasSkinEmblem(x.id)))
+                  SkinEmblem(id: s.id, dark: false, size: 28),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

@@ -1653,20 +1653,56 @@ class BlueSkinController extends ChangeNotifier {
   BlueSkin _skin = BlueSkins.aurora;
   bool _ambient = true;
   String _windowTitle = 'BlueClash';
+  String? _customBgPath;
+  double _customBgOpacity = 0.55;
+  double _customBgBlur = 0.0;
+  int _customBgRev = 0;
   bool dark = false;
 
   BlueSkin get skin => _skin;
   bool get ambient => _ambient;
   String get windowTitle => _windowTitle;
+  String? get customBgPath => _customBgPath;
+  double get customBgOpacity => _customBgOpacity;
+  double get customBgBlur => _customBgBlur;
+  int get customBgRev => _customBgRev;
+  bool get hasCustomBg =>
+      _customBgPath != null && _customBgPath!.trim().isNotEmpty;
   String get caption =>
       _windowTitle == 'BlueClash' ? 'BlueClash' : 'BlueClash - $_windowTitle';
 
-  void restore(String? skinName, bool? ambient) {
+  static double _clampOpacity(double v) => v.clamp(0.15, 0.95).toDouble();
+  static double _clampBlur(double v) => v.clamp(0.0, 18.0).toDouble();
+
+  void restore(
+    String? skinName,
+    bool? ambient, {
+    String? customBgPath,
+    double? customBgOpacity,
+    double? customBgBlur,
+  }) {
     final next = BlueSkins.of(skinName);
     final amb = ambient ?? true;
-    if (next.id == _skin.id && amb == _ambient) return;
+    final cleanPath = (customBgPath != null && customBgPath.trim().isNotEmpty)
+        ? customBgPath.trim()
+        : null;
+    final op = _clampOpacity(customBgOpacity ?? 0.55);
+    final bl = _clampBlur(customBgBlur ?? 0.0);
+    if (next.id == _skin.id &&
+        amb == _ambient &&
+        cleanPath == _customBgPath &&
+        op == _customBgOpacity &&
+        bl == _customBgBlur) {
+      return;
+    }
     _skin = next;
     _ambient = amb;
+    if (cleanPath != _customBgPath) {
+      _customBgPath = cleanPath;
+      _customBgRev++;
+    }
+    _customBgOpacity = op;
+    _customBgBlur = bl;
     notifyListeners();
   }
 
@@ -1679,6 +1715,38 @@ class BlueSkinController extends ChangeNotifier {
   void setAmbient(bool v) {
     if (v == _ambient) return;
     _ambient = v;
+    notifyListeners();
+  }
+
+  void setCustomBg(String? path, {double? opacity, double? blur}) {
+    final clean = (path != null && path.trim().isNotEmpty) ? path.trim() : null;
+    final op = opacity != null ? _clampOpacity(opacity) : _customBgOpacity;
+    final bl = blur != null ? _clampBlur(blur) : _customBgBlur;
+    _customBgPath = clean;
+    _customBgOpacity = op;
+    _customBgBlur = bl;
+    _customBgRev++;
+    notifyListeners();
+  }
+
+  void setCustomBgOpacity(double v) {
+    final next = _clampOpacity(v);
+    if ((next - _customBgOpacity).abs() < 0.001) return;
+    _customBgOpacity = next;
+    notifyListeners();
+  }
+
+  void setCustomBgBlur(double v) {
+    final next = _clampBlur(v);
+    if ((next - _customBgBlur).abs() < 0.05) return;
+    _customBgBlur = next;
+    notifyListeners();
+  }
+
+  void clearCustomBg() {
+    if (_customBgPath == null) return;
+    _customBgPath = null;
+    _customBgRev++;
     notifyListeners();
   }
 

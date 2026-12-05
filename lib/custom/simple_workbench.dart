@@ -3327,6 +3327,8 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                         mainAxisSize: MainAxisSize.min,
                         spacing: 7,
                         children: <Widget>[
+                          if (hasSkinEmblem(_sk.id))
+                            SkinEmblem(id: _sk.id, dark: _skDk, size: 22),
                           Flexible(
                             child: Text(
                               'BlueClash',
@@ -3543,18 +3545,27 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
               final pageCol = _skBg(sCtx, SurfaceLevel.page);
               return Stack(
                 children: <Widget>[
-                  if (!skin.isDefault)
-                    Positioned.fill(
-                      child: ListenableBuilder(
-                        listenable: BlueSkinController.instance,
-                        builder: (bCtx, _) => SkinBackdrop(
+                  Positioned.fill(
+                    child: ListenableBuilder(
+                      listenable: BlueSkinController.instance,
+                      builder: (bCtx, _) {
+                        final ctrl = BlueSkinController.instance;
+                        if (skin.isDefault && !ctrl.hasCustomBg) {
+                          return const SizedBox.shrink();
+                        }
+                        return SkinBackdrop(
                           skin: skin,
                           dark: _skDk,
                           page: pageCol,
-                          animate: BlueSkinController.instance.ambient,
-                        ),
-                      ),
+                          animate: ctrl.ambient,
+                          customBgPath: ctrl.customBgPath,
+                          customBgOpacity: ctrl.customBgOpacity,
+                          customBgBlur: ctrl.customBgBlur,
+                          customBgRev: ctrl.customBgRev,
+                        );
+                      },
                     ),
+                  ),
                   SafeArea(
                     bottom: false,
                     child: Stack(

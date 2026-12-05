@@ -37,13 +37,23 @@ ThemeData _skinTheme(ThemeData base) {
 
 Color _skBg(BuildContext c, SurfaceLevel lvl) {
   final sf = _skSurf;
-  if (sf == null) return lvl.colorOf(c.colorScheme);
-  return switch (lvl) {
-    SurfaceLevel.page => sf.page,
-    SurfaceLevel.card => sf.card,
-    SurfaceLevel.block => sf.block,
-    SurfaceLevel.inset => sf.inset,
-  };
+  final base = sf == null
+      ? lvl.colorOf(c.colorScheme)
+      : switch (lvl) {
+          SurfaceLevel.page => sf.page,
+          SurfaceLevel.card => sf.card,
+          SurfaceLevel.block => sf.block,
+          SurfaceLevel.inset => sf.inset,
+        };
+  if (BlueSkinController.instance.hasCustomBg) {
+    if (lvl == SurfaceLevel.card) {
+      return base.withValues(alpha: math.min(base.a, 0.84));
+    }
+    if (lvl == SurfaceLevel.block) {
+      return base.withValues(alpha: math.min(base.a, 0.78));
+    }
+  }
+  return base;
 }
 
 bool get _skRetro => switch (_sk.edge) {
@@ -2663,6 +2673,8 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                     child: Row(
                       spacing: 4,
                       children: <Widget>[
+                        if (hasSkinEmblem(s.id))
+                          SkinEmblem(id: s.id, dark: _skDk, size: 15),
                         Expanded(
                           child: Text(
                             s.name,
@@ -2714,6 +2726,217 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
         ],
       );
 
+  Future<void> _uploadCustomBg() async {
+    unawaited(HapticFeedback.selectionClick());
+    final res = await _FB.pickAndInstallCustomBg();
+    if (!mounted) return;
+    if (res.ok) {
+      _upd(() {});
+      _FB.showBannerMsg(res.msg, kind: 'success');
+    } else if (res.msg.isNotEmpty) {
+      _FB.showBannerMsg(res.msg, kind: 'error');
+    }
+  }
+
+  Future<void> _removeCustomBg() async {
+    unawaited(HapticFeedback.selectionClick());
+    await _FB.clearCustomBg();
+    if (!mounted) return;
+    _upd(() {});
+    _FB.showBannerMsg('已恢复主题默认背景', kind: 'success');
+  }
+
+  Widget _customBgBlock(BuildContext c) {
+    final ctrl = BlueSkinController.instance;
+    final hasBg = ctrl.hasCustomBg;
+    final bgPath = ctrl.customBgPath;
+    final insetCol = _skBg(c, SurfaceLevel.inset);
+    return DecoratedBox(
+      decoration: _blockDeco(c, r: 15),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: <Widget>[
+            Row(
+              spacing: 10,
+              children: <Widget>[
+                ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox.square(
+                    dimension: 40,
+                    child: hasBg && bgPath != null
+                        ? Image.file(
+                            File(bgPath),
+                            key: ValueKey<String>(
+                              'thumb:$bgPath#${ctrl.customBgRev}',
+                            ),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => DecoratedBox(
+                              decoration: _rBox(insetCol, 10),
+                              child: Center(
+                                child: GlyphIcon(
+                                  AppGlyphs.photos,
+                                  size: 18,
+                                  color: _mu(c),
+                                ),
+                              ),
+                            ),
+                          )
+                        : DecoratedBox(
+                            decoration: _rBox(insetCol, 10),
+                            child: Center(
+                              child: GlyphIcon(
+                                AppGlyphs.photos,
+                                size: 18,
+                                color: _cB,
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: _caS,
+                    spacing: 2,
+                    children: <Widget>[
+                      Text('自定义背景图', style: _sC1(c)),
+                      Text(
+                        hasBg ? '已启用本地图片（可叠加任意皮肤）' : '上传本地图片作为全局背景',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _sC2(c, b: false).copyWith(color: _mu(c)),
+                      ),
+                    ],
+                  ),
+                ),
+                ElasticPress(
+                  child: GestureDetector(
+                    behavior: _hOp,
+                    onTap: _uploadCustomBg,
+                    child: DecoratedBox(
+                      decoration: _rBox(
+                        _cB.withValues(alpha: _isDk(c) ? 0.24 : 0.14),
+                        11,
+                        border: _cB.withValues(alpha: 0.45),
+                      ),
+                      child: Padding(
+                        padding: _ehv(10, 7),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 5,
+                          children: <Widget>[
+                            GlyphIcon(AppGlyphs.upload, size: 14, color: _cB),
+                            Text(
+                              hasBg ? '更换' : '上传图片',
+                              style: _sC2(c).copyWith(color: _cB),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (hasBg)
+                  ElasticPress(
+                    child: GestureDetector(
+                      behavior: _hOp,
+                      onTap: _removeCustomBg,
+                      child: DecoratedBox(
+                        decoration: _rBox(
+                          _cR.withValues(alpha: _isDk(c) ? 0.22 : 0.12),
+                          11,
+                          border: _cR.withValues(alpha: 0.4),
+                        ),
+                        child: Padding(
+                          padding: _ehv(9, 7),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 4,
+                            children: <Widget>[
+                              GlyphIcon(AppGlyphs.delete, size: 14, color: _cR),
+                              Text('清除', style: _sC2(c).copyWith(color: _cR)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (hasBg) ...<Widget>[
+              Row(
+                spacing: 8,
+                children: <Widget>[
+                  SizedBox(
+                    width: 68,
+                    child: Text(
+                      '背景可见度',
+                      style: _sC2(c, b: false).copyWith(color: _mu(c)),
+                    ),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: ctrl.customBgOpacity,
+                      min: 0.15,
+                      max: 0.95,
+                      onChanged: (v) {
+                        ctrl.setCustomBgOpacity(v);
+                        _upd(() {});
+                      },
+                      onChangeEnd: (_) => unawaited(_FB.savePrefs()),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 38,
+                    child: Text(
+                      '${(ctrl.customBgOpacity * 100).round()}%',
+                      textAlign: TextAlign.right,
+                      style: _sC2(c),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                spacing: 8,
+                children: <Widget>[
+                  SizedBox(
+                    width: 68,
+                    child: Text(
+                      '背景模糊度',
+                      style: _sC2(c, b: false).copyWith(color: _mu(c)),
+                    ),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: ctrl.customBgBlur,
+                      min: 0.0,
+                      max: 18.0,
+                      onChanged: (v) {
+                        ctrl.setCustomBgBlur(v);
+                        _upd(() {});
+                      },
+                      onChangeEnd: (_) => unawaited(_FB.savePrefs()),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 38,
+                    child: Text(
+                      ctrl.customBgBlur.toStringAsFixed(0),
+                      textAlign: TextAlign.right,
+                      style: _sC2(c),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _skinGalleryCard(BuildContext c) {
     final ctrl = BlueSkinController.instance;
     final cur = ctrl.skin;
@@ -2729,15 +2952,24 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
               mainAxisAlignment: _mSB,
               spacing: 8,
               children: <Widget>[
-                Text('主题风格', style: _sSb(c)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: <Widget>[
+                    Text('主题风格', style: _sSb(c)),
+                    if (hasSkinEmblem(cur.id))
+                      SkinEmblem(id: cur.id, dark: _skDk, size: 18),
+                  ],
+                ),
                 Flexible(child: _badge(c, cur.name, _cB, dot: true)),
               ],
             ),
             _txt(
               c,
-              '${BlueSkins.all.length} 套主题，手机与桌面通用，点按即时切换；各主题自带配色、边框、动效与背景。',
+              '${BlueSkins.all.length} 套主题，手机与桌面通用，点按即时切换；IP 与游戏主题自带标志性图案，亦支持上传自定义背景图。',
               cap: true,
             ),
+            _customBgBlock(c),
             _skinGroup(c, '萌系治愈', <BlueSkin>[
               for (final s in BlueSkins.all)
                 if (s.resolvedGroup == SkinGroup.kawaii) s,

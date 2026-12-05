@@ -424,7 +424,10 @@ class SkinWindowHeaderBar extends StatelessWidget {
     return Row(
       spacing: 6,
       children: <Widget>[
-        if (skin.id != BlueSkinId.terminal && skin.id != BlueSkinId.gameboy)
+        if (hasSkinEmblem(skin.id))
+          SkinEmblem(id: skin.id, dark: dk, size: 17)
+        else if (skin.id != BlueSkinId.terminal &&
+            skin.id != BlueSkinId.gameboy)
           _appIcon(),
         Expanded(
           child: Text(

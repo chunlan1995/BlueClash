@@ -25,8 +25,10 @@ import 'package:blue_clash/providers/providers.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as pkg_path;
 import 'package:blue_clash/widgets/widgets.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'blue_skin.dart';
 
@@ -5167,9 +5169,22 @@ class BlueClashBridge {
           fbDir = m.containsKey('fbDir') ? (m['fbDir'] == true) : true;
           v129DefaultsApplied = m['v129DefaultsApplied'] == true;
           firstSubWizardDone = m['firstSubWizardDone'] == true;
+          final savedBg = m['uiCustomBgPath'] is String
+              ? (m['uiCustomBgPath'] as String).trim()
+              : '';
+          final validBg = savedBg.isNotEmpty && File(savedBg).existsSync()
+              ? savedBg
+              : null;
           BlueSkinController.instance.restore(
             m['uiSkin'] is String ? m['uiSkin'] as String : null,
             m['uiAmbient'] is bool ? m['uiAmbient'] as bool : null,
+            customBgPath: validBg,
+            customBgOpacity: m['uiCustomBgOpacity'] is num
+                ? (m['uiCustomBgOpacity'] as num).toDouble()
+                : null,
+            customBgBlur: m['uiCustomBgBlur'] is num
+                ? (m['uiCustomBgBlur'] as num).toDouble()
+                : null,
           );
           wakeupEnabled = m['wakeupEnabled'] != false;
           wakeupActionMode =
@@ -5767,6 +5782,9 @@ class BlueClashBridge {
           'firstSubWizardDone': firstSubWizardDone,
           'uiSkin': BlueSkinController.instance.skin.id.name,
           'uiAmbient': BlueSkinController.instance.ambient,
+          'uiCustomBgPath': BlueSkinController.instance.customBgPath,
+          'uiCustomBgOpacity': BlueSkinController.instance.customBgOpacity,
+          'uiCustomBgBlur': BlueSkinController.instance.customBgBlur,
           'wakeupEnabled': wakeupEnabled,
           'wakeupActionMode': wakeupActionMode,
           'wakeupAutoStop': wakeupAutoStop,
@@ -8841,6 +8859,120 @@ class BlueClashBridge {
       return (ok: true, msg: m);
     } catch (e) {
       return (ok: false, msg: '恢复失败：$e');
+    }
+  }
+
+  static const int maxCustomBgBytes = 20 * 1024 * 1024;
+
+  static String? detectImageExtension(Uint8List bytes) {
+    if (bytes.length < 12) return null;
+    if (bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'png';
+    }
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+      return 'jpg';
+    }
+    if (bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'webp';
+    }
+    if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) {
+      return 'gif';
+    }
+    if (bytes[0] == 0x42 && bytes[1] == 0x4D) {
+      return 'bmp';
+    }
+    return null;
+  }
+
+  static Future<void> _cleanupManagedCustomBgs(
+    Directory dir, {
+    String? keepPath,
+  }) async {
+    if (!dir.existsSync()) return;
+    await for (final ent in dir.list()) {
+      if (ent is! File) continue;
+      final name = pkg_path.basename(ent.path);
+      if (!name.startsWith('custom_bg_')) continue;
+      if (keepPath != null && ent.path == keepPath) continue;
+      try {
+        await FileImage(ent).evict();
+      } catch (_) {}
+      try {
+        await ent.delete();
+      } catch (_) {}
+    }
+  }
+
+  static Future<({bool ok, String msg})> installCustomBgBytes(
+    Uint8List bytes, {
+    Directory? homeOverride,
+  }) async {
+    if (bytes.isEmpty) return (ok: false, msg: '图片内容为空');
+    if (bytes.length > maxCustomBgBytes) {
+      return (ok: false, msg: '图片体积超过 20 MB 限制');
+    }
+    final ext = detectImageExtension(bytes);
+    if (ext == null) {
+      return (ok: false, msg: '仅支持 PNG / JPG / WebP / GIF / BMP 图片');
+    }
+    final dir = homeOverride ?? Directory(await appPath.homeDirPath);
+    if (!dir.existsSync()) await dir.create(recursive: true);
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final dest = File(pkg_path.join(dir.path, 'custom_bg_$ts.$ext'));
+    final tmp = File('${dest.path}.tmp');
+    await tmp.writeAsBytes(bytes, flush: true);
+    await tmp.rename(dest.path);
+    await _cleanupManagedCustomBgs(dir, keepPath: dest.path);
+    BlueSkinController.instance.setCustomBg(dest.path);
+    if (homeOverride == null) {
+      await savePrefs();
+    }
+    return (ok: true, msg: '自定义背景图已应用');
+  }
+
+  static Future<({bool ok, String msg})> pickAndInstallCustomBg() async {
+    try {
+      Uint8List? bytes;
+      if (Platform.isAndroid || Platform.isIOS) {
+        final xFile = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+        );
+        if (xFile == null) return (ok: false, msg: '');
+        bytes = await xFile.readAsBytes();
+      } else {
+        final picked = await FilePicker.pickFile(type: FileType.image);
+        if (picked == null) return (ok: false, msg: '');
+        bytes = await picked.readAsBytes();
+      }
+      if (bytes.isEmpty) return (ok: false, msg: '无法读取所选图片');
+      return await installCustomBgBytes(bytes);
+    } catch (e) {
+      return (ok: false, msg: '导入背景图失败：$e');
+    }
+  }
+
+  static Future<void> clearCustomBg({Directory? homeOverride}) async {
+    final prev = BlueSkinController.instance.customBgPath;
+    if (prev != null && prev.isNotEmpty) {
+      try {
+        await FileImage(File(prev)).evict();
+      } catch (_) {}
+    }
+    BlueSkinController.instance.clearCustomBg();
+    final dir = homeOverride ?? Directory(await appPath.homeDirPath);
+    await _cleanupManagedCustomBgs(dir);
+    if (homeOverride == null) {
+      await savePrefs();
     }
   }
 }
