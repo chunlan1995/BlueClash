@@ -243,15 +243,15 @@ List<BoxShadow>? _skShadows(int lvl) {
       return <BoxShadow>[
         BoxShadow(
           color: s.primary.withValues(alpha: hi ? 0.22 : 0.12),
-          blurRadius: hi ? 24 : 16,
+          blurRadius: hi ? 12 : 7,
         ),
       ];
     case SkinEdge.gilded || SkinEdge.rivet:
       return <BoxShadow>[
         BoxShadow(
           color: const Color(0x381A0E05),
-          offset: Offset(0, hi ? 10 : 5),
-          blurRadius: hi ? 22 : 12,
+          offset: Offset(0, hi ? 6 : 3),
+          blurRadius: hi ? 12 : 6,
         ),
       ];
     case SkinEdge.luna:
@@ -259,23 +259,23 @@ List<BoxShadow>? _skShadows(int lvl) {
         BoxShadow(
           color: Color(hi ? 0x4D000000 : 0x33000000),
           offset: Offset(hi ? 2 : 1, hi ? 4 : 2),
-          blurRadius: hi ? 10 : 3,
+          blurRadius: hi ? 8 : 3,
         ),
       ];
     case SkinEdge.aero || SkinEdge.sheen || SkinEdge.gel:
       return <BoxShadow>[
         BoxShadow(
-          color: Color(hi ? 0x45000000 : 0x26000000),
-          offset: Offset(0, hi ? 6 : 3),
-          blurRadius: hi ? 20 : 10,
+          color: Color(hi ? 0x3D000000 : 0x22000000),
+          offset: Offset(0, hi ? 5 : 2.5),
+          blurRadius: hi ? 12 : 6,
         ),
       ];
     case SkinEdge.petal:
       return <BoxShadow>[
         BoxShadow(
           color: const Color(0x1FD84B78),
-          offset: Offset(0, hi ? 8 : 3),
-          blurRadius: hi ? 20 : 10,
+          offset: Offset(0, hi ? 5 : 2.5),
+          blurRadius: hi ? 12 : 6,
         ),
       ];
     case SkinEdge.fluent:
@@ -284,11 +284,11 @@ List<BoxShadow>? _skShadows(int lvl) {
         BoxShadow(
           color: Color(
             hi
-                ? (dk ? 0x66000000 : 0x24000000)
-                : (dk ? 0x42000000 : 0x0F000000),
+                ? (dk ? 0x59000000 : 0x20000000)
+                : (dk ? 0x38000000 : 0x0E000000),
           ),
-          offset: Offset(0, hi ? 8 : 2),
-          blurRadius: hi ? 24 : 5,
+          offset: Offset(0, hi ? 5 : 2),
+          blurRadius: hi ? 12 : 4,
         ),
       ];
   }

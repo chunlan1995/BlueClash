@@ -591,4 +591,56 @@ void main() {
       expect(ctrl.titleListenable.value, 'BlueClash - 订阅管理');
     },
   );
+
+  testWidgets(
+    'SkinOrbPainter driven by listenables animates with zero widget rebuilds',
+    (tester) async {
+      final phase = ValueNotifier<double>(0.0);
+      final morph = ValueNotifier<double>(1.0);
+      final repaint = Listenable.merge(<Listenable>[phase, morph]);
+      addTearDown(() {
+        phase.dispose();
+        morph.dispose();
+      });
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 84,
+              child: CustomPaint(
+                painter: SkinOrbPainter(
+                  skin: BlueSkins.cyberpunk,
+                  phaseListenable: phase,
+                  morphListenable: morph,
+                  running: true,
+                  busy: false,
+                  repaint: repaint,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      var rebuildCount = 0;
+      final prevHook = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        if (builtOnce) rebuildCount++;
+      };
+      try {
+        for (var i = 1; i <= 30; i++) {
+          phase.value = i / 30.0;
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      } finally {
+        debugOnRebuildDirtyWidget = prevHook;
+      }
+
+      expect(rebuildCount, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

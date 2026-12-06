@@ -3236,17 +3236,32 @@ Color skinOrbInk(
 class SkinOrbPainter extends CustomPainter {
   const SkinOrbPainter({
     required this.skin,
-    required this.phase,
-    required this.morph,
+    double phase = 0.0,
+    double morph = 0.0,
+    this.phaseListenable,
+    this.morphListenable,
+    this.stepped = false,
     required this.running,
     required this.busy,
-  });
+    super.repaint,
+  }) : _staticPhase = phase,
+       _staticMorph = morph;
 
   final BlueSkin skin;
-  final double phase;
-  final double morph;
+  final double _staticPhase;
+  final double _staticMorph;
+  final ValueListenable<double>? phaseListenable;
+  final ValueListenable<double>? morphListenable;
+  final bool stepped;
   final bool running;
   final bool busy;
+
+  double get phase {
+    final raw = phaseListenable?.value ?? _staticPhase;
+    return stepped ? (raw * 48.0).floorToDouble() / 48.0 : raw;
+  }
+
+  double get morph => (morphListenable?.value ?? _staticMorph).clamp(0.0, 1.0);
 
   static bool handles(BlueSkinId id) =>
       id != BlueSkinId.aurora && id != BlueSkinId.glass;
@@ -4347,11 +4362,14 @@ class SkinOrbPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant SkinOrbPainter old) =>
-      old.phase != phase ||
-      old.morph != morph ||
+      old.skin.id != skin.id ||
       old.running != running ||
       old.busy != busy ||
-      old.skin.id != skin.id;
+      old.stepped != stepped ||
+      !identical(old.phaseListenable, phaseListenable) ||
+      !identical(old.morphListenable, morphListenable) ||
+      (phaseListenable == null && old._staticPhase != _staticPhase) ||
+      (morphListenable == null && old._staticMorph != _staticMorph);
 }
 
 class SkinVeil extends StatefulWidget {

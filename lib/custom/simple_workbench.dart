@@ -6,7 +6,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 // v127_skia_smooth_ui
-import 'dart:ui' show FontFeature, ImageFilter;
+import 'dart:ui' show FontFeature;
 
 // v128_eight_tab_pure_ui
 import 'package:blue_clash/ui/icons/icons.dart';
@@ -15,6 +15,7 @@ import 'package:blue_clash/common/common.dart'
 import 'package:blue_clash/enum/enum.dart'
     show HotAction, KeyboardModifier, LogLevel;
 import 'package:blue_clash/widgets/widgets.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -453,23 +454,18 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
   late final AnimationController _orbitCtrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 8000),
-  )..addListener(_onOrbitTick);
+  );
   late final AnimationController _morphCtrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 480),
     value: widget.running ? 1.0 : 0.0,
   );
-  final ValueNotifier<double> _orbitTick = ValueNotifier<double>(0.0);
+  late final Listenable _repaintListenable = Listenable.merge(<Listenable>[
+    _orbitCtrl,
+    _morphCtrl,
+  ]);
 
   bool get _needsOrbit => widget.running || widget.busy;
-
-  void _onOrbitTick() {
-    final skin = _sk;
-    final coarse = skin.motion <= 0 || skin.motionKind == SkinMotion.stepped;
-    final steps = coarse ? 48.0 : 192.0;
-    final next = (_orbitCtrl.value * steps).floorToDouble() / steps;
-    if (next != _orbitTick.value) _orbitTick.value = next;
-  }
 
   @override
   void initState() {
@@ -501,15 +497,16 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
 
   @override
   void dispose() {
-    _orbitCtrl.removeListener(_onOrbitTick);
     _orbitCtrl.dispose();
     _morphCtrl.dispose();
-    _orbitTick.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final skin = _sk;
+    final coarse = skin.motion <= 0 || skin.motionKind == SkinMotion.stepped;
+    final custom = SkinOrbPainter.handles(skin.id);
     return ElasticPress(
       enabled: !widget.busy && widget.onTap != null,
       child: GestureDetector(
@@ -521,70 +518,68 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
                 widget.onTap!();
               },
         child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: Listenable.merge(<Listenable>[_orbitTick, _morphCtrl]),
-            builder: (ctx, _) {
-              final skin = _sk;
-              final coarse =
-                  skin.motion <= 0 || skin.motionKind == SkinMotion.stepped;
-              final phase = _orbitTick.value;
-              final morph = _morphCtrl.value.clamp(0.0, 1.0);
-              final custom = SkinOrbPainter.handles(skin.id);
-              final breath = coarse || !_needsOrbit
-                  ? 1.0
-                  : widget.busy
-                  ? 1.0 + 0.035 * math.sin(phase * math.pi * 12.0)
-                  : 1.0 + 0.042 * math.sin(phase * math.pi * 4.0);
-              final ink = custom
-                  ? skinOrbInk(
-                      skin,
-                      running: widget.running || morph > 0.45,
-                      busy: widget.busy,
-                    )
-                  : (widget.running || widget.busy || morph > 0.45)
-                  ? _cWht
-                  : (widget.dark ? _cD : _cB);
-              return CustomPaint(
-                painter: custom
-                    ? SkinOrbPainter(
-                        skin: skin,
-                        phase: phase,
-                        morph: morph,
-                        running: widget.running,
-                        busy: widget.busy,
-                      )
-                    : _LivingOrbPainter(
-                        phase: phase,
-                        morph: morph,
-                        running: widget.running,
-                        busy: widget.busy,
-                        dark: widget.dark,
-                      ),
-                child: SizedBox.square(
-                  dimension: 84,
-                  child: Center(
-                    child: Transform.scale(
-                      scale: breath,
-                      child: widget.busy
-                          ? Transform.rotate(
-                              angle: phase * math.pi * 8.0,
-                              child: GlyphIcon(
-                                AppGlyphs.sync,
-                                size: 26,
-                                color: ink,
-                              ),
-                            )
-                          : GlyphIcon(
-                              AppGlyphs.playPause(morph),
-                              size: 26,
-                              color: ink,
-                              fill: 1,
-                            ),
-                    ),
+          child: CustomPaint(
+            willChange: _needsOrbit,
+            painter: custom
+                ? SkinOrbPainter(
+                    skin: skin,
+                    phaseListenable: _orbitCtrl,
+                    morphListenable: _morphCtrl,
+                    stepped: coarse,
+                    running: widget.running,
+                    busy: widget.busy,
+                    repaint: _repaintListenable,
+                  )
+                : _LivingOrbPainter(
+                    phaseListenable: _orbitCtrl,
+                    morphListenable: _morphCtrl,
+                    stepped: coarse,
+                    running: widget.running,
+                    busy: widget.busy,
+                    dark: widget.dark,
+                    repaint: _repaintListenable,
                   ),
-                ),
-              );
-            },
+            child: SizedBox.square(
+              dimension: 84,
+              child: Center(
+                child: widget.busy
+                    ? RotationTransition(
+                        turns: _orbitCtrl,
+                        child: GlyphIcon(
+                          AppGlyphs.sync,
+                          size: 26,
+                          color: custom
+                              ? skinOrbInk(
+                                  skin,
+                                  running: widget.running,
+                                  busy: true,
+                                )
+                              : _cWht,
+                        ),
+                      )
+                    : AnimatedBuilder(
+                        animation: _morphCtrl,
+                        builder: (ctx, _) {
+                          final morph = _morphCtrl.value.clamp(0.0, 1.0);
+                          final ink = custom
+                              ? skinOrbInk(
+                                  skin,
+                                  running: widget.running || morph > 0.45,
+                                  busy: false,
+                                )
+                              : (widget.running || morph > 0.45)
+                              ? _cWht
+                              : (widget.dark ? _cD : _cB);
+                          return GlyphIcon(
+                            AppGlyphs.playPause(morph),
+                            size: 26,
+                            color: ink,
+                            fill: 1,
+                          );
+                        },
+                      ),
+              ),
+            ),
           ),
         ),
       ),
@@ -594,20 +589,23 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
 
 class _LivingOrbPainter extends CustomPainter {
   const _LivingOrbPainter({
-    required this.phase,
-    required this.morph,
+    required this.phaseListenable,
+    required this.morphListenable,
+    required this.stepped,
     required this.running,
     required this.busy,
     required this.dark,
+    super.repaint,
   });
-  final double phase;
-  final double morph;
+  final ValueListenable<double> phaseListenable;
+  final ValueListenable<double> morphListenable;
+  final bool stepped;
   final bool running;
   final bool busy;
   final bool dark;
   Path _scallopPath(double cx, double cy, double rad, double amp, double rot) {
     final path = Path();
-    const steps = 64;
+    const steps = 36;
     for (var i = 0; i <= steps; i++) {
       final a = (i / steps) * math.pi * 2.0;
       final r = rad * (1.0 + amp * math.cos(10.0 * (a - rot)));
@@ -625,6 +623,9 @@ class _LivingOrbPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final rawPhase = phaseListenable.value;
+    final phase = stepped ? (rawPhase * 48.0).floorToDouble() / 48.0 : rawPhase;
+    final morph = morphListenable.value.clamp(0.0, 1.0);
     final cx = size.width * 0.5;
     final cy = size.height * 0.5;
     final maxR = math.min(cx, cy);
@@ -775,8 +776,9 @@ class _LivingOrbPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LivingOrbPainter old) =>
-      old.phase != phase ||
-      old.morph != morph ||
+      !identical(old.phaseListenable, phaseListenable) ||
+      !identical(old.morphListenable, morphListenable) ||
+      old.stepped != stepped ||
       old.running != running ||
       old.busy != busy ||
       old.dark != dark;
@@ -822,8 +824,7 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
   late final AnimationController _waveCtrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2200),
-  )..addListener(_onWaveTick);
-  final ValueNotifier<double> _waveTick = ValueNotifier<double>(0.0);
+  );
   final List<double> _buf = List<double>.filled(_cap, 0.0, growable: true);
   int _lastRev = -1;
   int _lastPushMs = DateTime.now().millisecondsSinceEpoch;
@@ -839,12 +840,6 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
   }
 
   bool get _shouldAnimate => widget.running && _hasFlowData;
-
-  void _onWaveTick() {
-    const steps = 44.0;
-    final next = (_waveCtrl.value * steps).floorToDouble() / steps;
-    if (next != _waveTick.value) _waveTick.value = next;
-  }
 
   @override
   void initState() {
@@ -913,9 +908,7 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
 
   @override
   void dispose() {
-    _waveCtrl.removeListener(_onWaveTick);
     _waveCtrl.dispose();
-    _waveTick.dispose();
     super.dispose();
   }
 
@@ -968,31 +961,19 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
                       bottom: Radius.circular(skin.isDefault ? 21 : skin.r(21)),
                     ),
                     child: RepaintBoundary(
-                      child: AnimatedBuilder(
-                        animation: _waveTick,
-                        builder: (ctx, _) {
-                          final phase = _waveTick.value;
-                          final subRaw =
-                              ((DateTime.now().millisecondsSinceEpoch -
-                                          _lastPushMs) /
-                                      1000.0)
-                                  .clamp(0.0, 1.0);
-                          final subFrac =
-                              (subRaw * 20.0).floorToDouble() / 20.0;
-                          return CustomPaint(
-                            painter: _SmoothWavePainter(
-                              samples: _buf,
-                              subFrac: subFrac,
-                              phase: phase,
-                              color: accent,
-                              running: widget.running,
-                              liveSpeed: widget.speedBps.toDouble(),
-                              style: skin.wave,
-                              bg: wink.bg,
-                              grid: wink.grid,
-                            ),
-                          );
-                        },
+                      child: CustomPaint(
+                        willChange: _shouldAnimate,
+                        painter: _SmoothWavePainter(
+                          samples: _buf,
+                          lastPushMs: _lastPushMs,
+                          phaseListenable: _waveCtrl,
+                          color: accent,
+                          running: widget.running,
+                          liveSpeed: widget.speedBps.toDouble(),
+                          style: skin.wave,
+                          bg: wink.bg,
+                          grid: wink.grid,
+                        ),
                       ),
                     ),
                   ),
@@ -1105,21 +1086,21 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
 class _SmoothWavePainter extends CustomPainter {
   const _SmoothWavePainter({
     required this.samples,
-    required this.subFrac,
-    required this.phase,
+    required this.lastPushMs,
+    required this.phaseListenable,
     required this.color,
     required this.running,
     required this.liveSpeed,
     this.style = SkinWave.smooth,
     this.bg,
     this.grid,
-  });
+  }) : super(repaint: phaseListenable);
   final SkinWave style;
   final Color? bg;
   final Color? grid;
   final List<double> samples;
-  final double subFrac;
-  final double phase;
+  final int lastPushMs;
+  final ValueListenable<double> phaseListenable;
   final Color color;
   final bool running;
   final double liveSpeed;
@@ -1128,6 +1109,12 @@ class _SmoothWavePainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     if (w <= 4 || h <= 4 || samples.length < 4) return;
+    final phase = phaseListenable.value;
+    final subFrac =
+        ((DateTime.now().millisecondsSinceEpoch - lastPushMs) / 1000.0).clamp(
+          0.0,
+          1.0,
+        );
     if (bg != null) canvas.drawRect(Offset.zero & size, Paint()..color = bg!);
     if (grid != null) {
       final gp = Paint()
@@ -1336,8 +1323,8 @@ class _SmoothWavePainter extends CustomPainter {
       old.grid != grid ||
       old.running != running ||
       old.liveSpeed != liveSpeed ||
-      old.phase != phase ||
-      old.subFrac != subFrac ||
+      old.lastPushMs != lastPushMs ||
+      !identical(old.phaseListenable, phaseListenable) ||
       old.color != color;
 }
 
@@ -1500,25 +1487,12 @@ class _AdaptiveGlassDock extends StatelessWidget {
     final trackBg = skinCard != null
         ? Color.alphaBlend(
             skinCard,
-            dk ? const Color(0xE6161D2B) : const Color(0xCCF8FAFC),
+            dk ? const Color(0xEC161D2B) : const Color(0xE0F8FAFC),
           )
-        : _kDesktop
-        ? (dk ? const Color(0xF2151C2B) : const Color(0xF7F8FAFC))
-        : (dk ? const Color(0xD9161D2B) : const Color(0xE8F8FAFC));
+        : (dk ? const Color(0xF2151C2B) : const Color(0xF7F8FAFC));
     final rimCol = cs.onSurface.withValues(alpha: dk ? 0.13 : 0.09);
-    Widget wrapDock(Widget w) => (_kDesktop || !_sk.isDefault)
-        ? RepaintBoundary(child: w)
-        : RepaintBoundary(
-            child: ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(24),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                child: w,
-              ),
-            ),
-          );
-    final dockBody = wrapDock(
-      DecoratedBox(
+    final dockBody = RepaintBoundary(
+      child: DecoratedBox(
         decoration: ShapeDecoration(
           color: trackBg,
           shape: RoundedSuperellipseBorder(
@@ -1792,6 +1766,8 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   Timer? _autoUpdTimer;
   bool _prevRunForUpd = false;
   final List<Widget?> _tabSlots = List<Widget?>.filled(8, null);
+  final List<int> _tabEpochs = List<int>.filled(8, -1);
+  int _uiEpoch = 0;
   String _tabCacheSig = '';
   bool _collapseHybrid = false;
   bool _collapseSingleSubs = false;
@@ -2100,7 +2076,12 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   }
 
   void _upd(VoidCallback fn) {
-    if (mounted) setState(fn);
+    if (mounted) {
+      setState(() {
+        _uiEpoch++;
+        fn();
+      });
+    }
   }
 
   void _showBottomToast(String msg, [String kind = 'info']) {
@@ -3364,12 +3345,17 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   void _selectTab(int index) {
     if (index == _bTab) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    _upd(() {
-      _prevTab = _bTab;
-      _bTab = index;
-      _addRouteFor = '';
-      _bindPopSubId = 0;
-    });
+    if (mounted) {
+      setState(() {
+        _prevTab = _bTab;
+        _bTab = index;
+        if (_addRouteFor.isNotEmpty || _bindPopSubId != 0) {
+          _addRouteFor = '';
+          _bindPopSubId = 0;
+          _uiEpoch++;
+        }
+      });
+    }
     if (index >= 0 && index < _kTabTitles.length) {
       BlueSkinController.instance.setWindowTitle(_kTabTitles[index]);
     }
@@ -3616,68 +3602,49 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
-              child: (() {
-                Widget w(Widget x) => (_kDesktop || !_sk.isDefault)
-                    ? x
-                    : ClipRSuperellipse(
-                        borderRadius: BorderRadius.circular(20),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                          child: x,
-                        ),
-                      );
-                return w(
-                  DecoratedBox(
-                    decoration: _rBox(
-                      _skToastBg(
-                        c,
-                        dk ? const Color(0xF2181F2E) : const Color(0xF7FFFFFF),
-                      ),
-                      20,
-                      role: SkinRole.card,
-                      border: accent.withValues(alpha: dk ? 0.42 : 0.34),
-                      borderWidth: 1.1,
-                      shadows: _e2Shadows(c),
-                    ),
-                    child: Padding(
-                      padding: _ehv(13, 10),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 10,
-                        children: <Widget>[
-                          DecoratedBox(
-                            decoration: _rBox(
-                              accent.withValues(alpha: dk ? 0.22 : 0.14),
-                              10,
-                            ),
-                            child: SizedBox.square(
-                              dimension: 26,
-                              child: Center(
-                                child: GlyphIcon(
-                                  glyph,
-                                  size: 14.5,
-                                  color: accent,
-                                ),
-                              ),
-                            ),
-                          ),
-                          Flexible(
-                            child: Text(
-                              _toastMsg,
-                              softWrap: true,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: _sC1(
-                                c,
-                              ).copyWith(color: _fg(c), height: 1.32),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+              child: DecoratedBox(
+                decoration: _rBox(
+                  _skToastBg(
+                    c,
+                    dk ? const Color(0xF5181F2E) : const Color(0xFAFFFFFF),
                   ),
-                );
-              })(),
+                  20,
+                  role: SkinRole.card,
+                  border: accent.withValues(alpha: dk ? 0.42 : 0.34),
+                  borderWidth: 1.1,
+                  shadows: _e2Shadows(c),
+                ),
+                child: Padding(
+                  padding: _ehv(13, 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 10,
+                    children: <Widget>[
+                      DecoratedBox(
+                        decoration: _rBox(
+                          accent.withValues(alpha: dk ? 0.22 : 0.14),
+                          10,
+                        ),
+                        child: SizedBox.square(
+                          dimension: 26,
+                          child: Center(
+                            child: GlyphIcon(glyph, size: 14.5, color: accent),
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: Text(
+                          _toastMsg,
+                          softWrap: true,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: _sC1(c).copyWith(color: _fg(c), height: 1.32),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -3685,14 +3652,202 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     );
   }
 
+  Widget _buildScopedTabBody(
+    int tabIndex,
+    List<SubRichItem> richSubs,
+    bool run,
+    bool isDesktop,
+    bool isCompact,
+  ) {
+    return Consumer(
+      builder: (tCtx, tRef, _) {
+        switch (tabIndex) {
+          case 1:
+            tRef.watch(
+              guardianProvider.select(
+                (s) => (
+                  s.mergeSubs,
+                  s.mergedSubCnt,
+                  s.totalSubCnt,
+                  s.disabledSubs,
+                  s.subNodeCnts,
+                  s.countrySubPref,
+                  s.syncing,
+                  s.busy,
+                  s.autoWhoami,
+                  s.whoamiRun,
+                  s.whoamiDone,
+                  s.whoamiTotal,
+                  s.whoamiCnt,
+                  s.whoamiAt,
+                  s.regs,
+                ),
+              ),
+            );
+            return _buildSubsPage(
+              tCtx,
+              tRef.read(guardianProvider),
+              richSubs,
+              run,
+              isDesktop,
+            );
+          case 2:
+            tRef.watch(
+              guardianProvider.select(
+                (s) => (
+                  s.regs,
+                  s.reg,
+                  s.regLbl,
+                  s.fbDir,
+                  s.fbMode,
+                  s.countrySubPref,
+                  s.opts,
+                  s.busy,
+                  s.syncing,
+                  s.auto,
+                  s.lock,
+                  s.lim,
+                  s.ipOpen,
+                ),
+              ),
+            );
+            return _buildCountryPage(
+              tCtx,
+              tRef.read(guardianProvider),
+              richSubs,
+              isDesktop,
+            );
+          case 3:
+            tRef.watch(
+              guardianProvider.select(
+                (s) => (
+                  s.vendors,
+                  s.companions,
+                  s.expV,
+                  s.regs,
+                  s.reg,
+                  s.fbDir,
+                  s.fbMode,
+                  s.drawers,
+                ),
+              ),
+            );
+            return _buildAiVendorsPage(
+              tCtx,
+              tRef.read(guardianProvider),
+              isDesktop,
+            );
+          case 4:
+            tRef.watch(
+              guardianProvider.select(
+                (s) => (
+                  s.browserEnvs,
+                  s.companions,
+                  s.regs,
+                  s.reg,
+                  s.fbDir,
+                  s.fbMode,
+                ),
+              ),
+            );
+            return _buildBrowsersPage(
+              tCtx,
+              tRef.read(guardianProvider),
+              isDesktop,
+              isCompact,
+            );
+          case 5:
+            tRef.watch(
+              guardianProvider.select(
+                (s) => (
+                  s.procs,
+                  s.appRules,
+                  s.apps,
+                  s.catalogApps,
+                  s.companions,
+                  s.browserEnvs,
+                  s.vendors,
+                  s.expA,
+                  s.regs,
+                  s.reg,
+                  s.fbDir,
+                  s.fbMode,
+                  s.autoHeal,
+                  s.autoCompanion,
+                  s.liveRoots,
+                  s.liveChildren,
+                  s.liveThreads,
+                ),
+              ),
+            );
+            return _buildActiveAppsPage(
+              tCtx,
+              tRef.read(guardianProvider),
+              isCompact,
+            );
+          case 6:
+            tRef.watch(
+              guardianProvider.select((s) => (s.fbDir, s.fbMode, s.reg)),
+            );
+            return _buildBlacklistPage(
+              tCtx,
+              tRef.read(guardianProvider),
+              isDesktop,
+            );
+          case 7:
+            tRef.watch(
+              guardianProvider.select(
+                (s) => _setSect == 'wakeup' ? s.catalogApps.length : 0,
+              ),
+            );
+            return _buildSettingsPage(
+              tCtx,
+              tRef.read(guardianProvider),
+              run,
+              isDesktop,
+            );
+          default:
+            tRef.watch(
+              guardianProvider.select(
+                (s) => (
+                  s.fbDir,
+                  s.fbMode,
+                  s.reg,
+                  s.regLbl,
+                  s.node,
+                  s.ms,
+                  s.meta,
+                  s.regs,
+                  s.busy,
+                  s.syncing,
+                  s.mergeSubs,
+                  s.disabledSubs,
+                  s.subNodeCnts,
+                  s.countrySubPref,
+                ),
+              ),
+            );
+            final sysPx = _FB.watchSystemProxy(tRef);
+            final tunOn = _FB.watchTunEnabled(tRef);
+            return _buildOverviewPage(
+              tCtx,
+              tRef.read(guardianProvider),
+              richSubs,
+              run,
+              sysPx,
+              tunOn,
+              isDesktop,
+            );
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     try {
-      final st = ref.watch(guardianProvider);
       final run = _FB.watchRunning(ref);
-      final sysPx = _FB.watchSystemProxy(ref);
-      final tunOn = _FB.watchTunEnabled(ref);
       final kbOpen = MediaQuery.viewInsetsOf(context).bottom > 80;
       final richSubs = _FB.watchRichProfiles(ref);
       final curSubSig = <String>[
@@ -3801,7 +3956,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                                   final isDesktop = box.maxWidth >= 820;
                                   final isCompact = box.maxWidth < 720;
                                   final cacheSig =
-                                      '${skin.id.name}:$_skDk:${BlueSkinController.instance.hasCustomBg}:$isDesktop:$isCompact:${scrollBottom.round()}';
+                                      '${skin.id.name}:$_skDk:${BlueSkinController.instance.hasCustomBg}:$isDesktop:$isCompact:${scrollBottom.round()}:$run:$curSubSig:$_busy:$_startStage:$_syncingAll';
                                   if (cacheSig != _tabCacheSig) {
                                     _tabCacheSig = cacheSig;
                                     _tabSlots.fillRange(
@@ -3809,81 +3964,38 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                                       _tabSlots.length,
                                       null,
                                     );
-                                  }
-                                  Widget pageBody;
-                                  if (_bTab == 1) {
-                                    pageBody = _buildSubsPage(
-                                      ctx,
-                                      st,
-                                      richSubs,
-                                      run,
-                                      isDesktop,
-                                    );
-                                  } else if (_bTab == 2) {
-                                    pageBody = _buildCountryPage(
-                                      ctx,
-                                      st,
-                                      richSubs,
-                                      isDesktop,
-                                    );
-                                  } else if (_bTab == 3) {
-                                    pageBody = _buildAiVendorsPage(
-                                      ctx,
-                                      st,
-                                      isDesktop,
-                                    );
-                                  } else if (_bTab == 4) {
-                                    pageBody = _buildBrowsersPage(
-                                      ctx,
-                                      st,
-                                      isDesktop,
-                                      isCompact,
-                                    );
-                                  } else if (_bTab == 5) {
-                                    pageBody = _buildActiveAppsPage(
-                                      ctx,
-                                      st,
-                                      isCompact,
-                                    );
-                                  } else if (_bTab == 6) {
-                                    pageBody = _buildBlacklistPage(
-                                      ctx,
-                                      st,
-                                      isDesktop,
-                                    );
-                                  } else if (_bTab == 7) {
-                                    pageBody = _buildSettingsPage(
-                                      ctx,
-                                      st,
-                                      run,
-                                      isDesktop,
-                                    );
-                                  } else {
-                                    pageBody = _buildOverviewPage(
-                                      ctx,
-                                      st,
-                                      richSubs,
-                                      run,
-                                      sysPx,
-                                      tunOn,
-                                      isDesktop,
+                                    _tabEpochs.fillRange(
+                                      0,
+                                      _tabEpochs.length,
+                                      -1,
                                     );
                                   }
-                                  _tabSlots[_bTab] = RepaintBoundary(
-                                    key: ValueKey<int>(_bTab),
-                                    child: SingleChildScrollView(
-                                      keyboardDismissBehavior:
-                                          ScrollViewKeyboardDismissBehavior
-                                              .onDrag,
-                                      padding: EdgeInsets.fromLTRB(
-                                        isDesktop ? 18 : 14,
-                                        6,
-                                        isDesktop ? 18 : 14,
-                                        scrollBottom,
+                                  if (_tabSlots[_bTab] == null ||
+                                      _tabEpochs[_bTab] != _uiEpoch) {
+                                    final tabIndex = _bTab;
+                                    _tabEpochs[tabIndex] = _uiEpoch;
+                                    _tabSlots[tabIndex] = RepaintBoundary(
+                                      key: ValueKey<int>(tabIndex),
+                                      child: SingleChildScrollView(
+                                        keyboardDismissBehavior:
+                                            ScrollViewKeyboardDismissBehavior
+                                                .onDrag,
+                                        padding: EdgeInsets.fromLTRB(
+                                          isDesktop ? 18 : 14,
+                                          6,
+                                          isDesktop ? 18 : 14,
+                                          scrollBottom,
+                                        ),
+                                        child: _buildScopedTabBody(
+                                          tabIndex,
+                                          richSubs,
+                                          run,
+                                          isDesktop,
+                                          isCompact,
+                                        ),
                                       ),
-                                      child: pageBody,
-                                    ),
-                                  );
+                                    );
+                                  }
                                   final dirSign = _bTab >= _prevTab
                                       ? 1.0
                                       : -1.0;
@@ -3891,13 +4003,29 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                                     children: <Widget>[
                                       RepaintBoundary(
                                         child: Center(
-                                          child: _hdr(
-                                            ctx,
-                                            st,
-                                            run,
-                                            tunOn,
-                                            isDesktop,
-                                            titles[_bTab],
+                                          child: Consumer(
+                                            builder: (hCtx, hRef, _) {
+                                              hRef.watch(
+                                                guardianProvider.select(
+                                                  (s) => (
+                                                    s.fbDir,
+                                                    s.fbMode,
+                                                    s.reg,
+                                                  ),
+                                                ),
+                                              );
+                                              final hTun = _FB.watchTunEnabled(
+                                                hRef,
+                                              );
+                                              return _hdr(
+                                                hCtx,
+                                                hRef.read(guardianProvider),
+                                                run,
+                                                hTun,
+                                                isDesktop,
+                                                titles[_bTab],
+                                              );
+                                            },
                                           ),
                                         ),
                                       ),
@@ -4005,16 +4133,24 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                           if (_pkOpen)
                             Positioned.fill(
                               key: const ValueKey<String>('wb_picker'),
-                              child: _buildBatchPickerModal(sCtx, st),
+                              child: Consumer(
+                                builder: (mCtx, mRef, _) =>
+                                    _buildBatchPickerModal(
+                                      mCtx,
+                                      mRef.watch(guardianProvider),
+                                    ),
+                              ),
                             ),
                           if (_subOpen)
                             Positioned.fill(
                               key: const ValueKey<String>('wb_sub_modal'),
-                              child: _buildSubEditModal(
-                                sCtx,
-                                st,
-                                richSubs,
-                                run,
+                              child: Consumer(
+                                builder: (mCtx, mRef, _) => _buildSubEditModal(
+                                  mCtx,
+                                  mRef.watch(guardianProvider),
+                                  richSubs,
+                                  run,
+                                ),
                               ),
                             ),
                           if (_blAddOpen)

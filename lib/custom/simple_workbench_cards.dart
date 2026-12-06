@@ -15,92 +15,74 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
         : null;
     // v128_sub_del_and_settings
     // v127_skia_smooth_cards
-    Widget wrapB(Widget x) => (_kDesktop || !_sk.isDefault)
-        ? x
-        : ClipRSuperellipse(
-            borderRadius: BorderRadius.circular(22),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-              child: x,
+    return DecoratedBox(
+      decoration: _rBox(
+        _skToastBg(c, dk ? const Color(0xF5181F2E) : const Color(0xFAFFFFFF)),
+        22,
+        role: SkinRole.card,
+        border: accent.withValues(alpha: 0.45),
+        borderWidth: 1.1,
+        shadows: _e2Shadows(c),
+      ),
+      child: Padding(
+        padding: _ehv(14, 11),
+        child: Row(
+          spacing: 10,
+          children: <Widget>[
+            DecoratedBox(
+              decoration: _rBox(accent.withValues(alpha: dk ? 0.22 : 0.14), 10),
+              child: SizedBox.square(
+                dimension: 28,
+                child: Center(
+                  child: GlyphIcon(AppGlyphs.warning, size: 15, color: accent),
+                ),
+              ),
             ),
-          );
-    return wrapB(
-      DecoratedBox(
-        decoration: _rBox(
-          _skToastBg(c, dk ? const Color(0xF2181F2E) : const Color(0xF7FFFFFF)),
-          22,
-          role: SkinRole.card,
-          border: accent.withValues(alpha: 0.45),
-          borderWidth: 1.1,
-          shadows: _e2Shadows(c),
-        ),
-        child: Padding(
-          padding: _ehv(14, 11),
-          child: Row(
-            spacing: 10,
-            children: <Widget>[
-              DecoratedBox(
-                decoration: _rBox(
-                  accent.withValues(alpha: dk ? 0.22 : 0.14),
-                  10,
-                ),
-                child: SizedBox.square(
-                  dimension: 28,
-                  child: Center(
-                    child: GlyphIcon(
-                      AppGlyphs.warning,
-                      size: 15,
-                      color: accent,
-                    ),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: _caS,
+                spacing: 2,
+                children: <Widget>[
+                  Text(
+                    _rcptTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: _sC1(c).copyWith(color: _fg(c)),
                   ),
-                ),
+                  if (_rcptDetail.isNotEmpty)
+                    _txt(c, _rcptDetail, cap: true, maxLines: 2),
+                ],
               ),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: _caS,
-                  spacing: 2,
-                  children: <Widget>[
-                    Text(
-                      _rcptTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: _sC1(c).copyWith(color: _fg(c)),
-                    ),
-                    if (_rcptDetail.isNotEmpty)
-                      _txt(c, _rcptDetail, cap: true, maxLines: 2),
-                  ],
-                ),
-              ),
-              if (_rcptRetryId > 0)
-                _pBtn(
-                  c,
-                  '重试',
-                  () => unawaited(_doSyncOne(_rcptRetryId)),
-                  solid: true,
-                  activeColor: _cW,
-                  height: 30,
-                ),
-              if (retryItem != null)
-                _pBtn(
-                  c,
-                  '配置',
-                  () {
-                    _upd(() => _rcptVis = false);
-                    unawaited(_openSubModal(retryItem, 'edit'));
-                  },
-                  solid: true,
-                  activeColor: _cB,
-                  height: 30,
-                ),
-              _iconBtn(
+            ),
+            if (_rcptRetryId > 0)
+              _pBtn(
                 c,
-                AppGlyphs.close,
-                () => _upd(() => _rcptVis = false),
-                size: 30,
+                '重试',
+                () => unawaited(_doSyncOne(_rcptRetryId)),
+                solid: true,
+                activeColor: _cW,
+                height: 30,
               ),
-            ],
-          ),
+            if (retryItem != null)
+              _pBtn(
+                c,
+                '配置',
+                () {
+                  _upd(() => _rcptVis = false);
+                  unawaited(_openSubModal(retryItem, 'edit'));
+                },
+                solid: true,
+                activeColor: _cB,
+                height: 30,
+              ),
+            _iconBtn(
+              c,
+              AppGlyphs.close,
+              () => _upd(() => _rcptVis = false),
+              size: 30,
+            ),
+          ],
         ),
       ),
     );
@@ -301,9 +283,6 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
       );
     }
 
-    final statusLbl = _busy
-        ? (_startStage.isNotEmpty ? _startStage : '切换中')
-        : (run ? '运行中 · ${fmtDur(st.runSec)}' : '已停止');
     final statusCol = _busy ? _cW : (run ? _cP : _cN);
     return DecoratedBox(
       decoration: _cardDeco(
@@ -335,7 +314,31 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                             runSpacing: 6,
                             crossAxisAlignment: _wC,
                             children: <Widget>[
-                              _badge(c, statusLbl, statusCol, dot: true),
+                              if (_busy || !run)
+                                _badge(
+                                  c,
+                                  _busy
+                                      ? (_startStage.isNotEmpty
+                                            ? _startStage
+                                            : '切换中')
+                                      : '已停止',
+                                  statusCol,
+                                  dot: true,
+                                )
+                              else
+                                Consumer(
+                                  builder: (uCtx, uRef, _) {
+                                    final sec = uRef.watch(
+                                      guardianProvider.select((s) => s.runSec),
+                                    );
+                                    return _badge(
+                                      uCtx,
+                                      '运行中 · ${fmtDur(sec)}',
+                                      statusCol,
+                                      dot: true,
+                                    );
+                                  },
+                                ),
                               if (_FB.cfgProxyNodes.isNotEmpty)
                                 _badge(
                                   c,
@@ -466,22 +469,27 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                 Consumer(
                   builder: (tCtx, tRef, _) {
                     final rtTraffic = _FB.watchRealtimeTraffic(tRef);
+                    final gTr = tRef.watch(
+                      guardianProvider.select(
+                        (s) => (s.upR, s.dnR, s.pxB, s.drB),
+                      ),
+                    );
                     final effUpSpeed =
                         rtTraffic.upSpeed > 0 || rtTraffic.upHist.isNotEmpty
-                        ? (rtTraffic.upSpeed > 0 ? rtTraffic.upSpeed : st.upR)
-                        : st.upR;
+                        ? (rtTraffic.upSpeed > 0 ? rtTraffic.upSpeed : gTr.$1)
+                        : gTr.$1;
                     final effDnSpeed =
                         rtTraffic.downSpeed > 0 || rtTraffic.downHist.isNotEmpty
                         ? (rtTraffic.downSpeed > 0
                               ? rtTraffic.downSpeed
-                              : st.dnR)
-                        : st.dnR;
+                              : gTr.$2)
+                        : gTr.$2;
                     final effUpTotal = rtTraffic.upTotal > 0
                         ? rtTraffic.upTotal
-                        : st.pxB;
+                        : gTr.$3;
                     final effDnTotal = rtTraffic.downTotal > 0
                         ? rtTraffic.downTotal
-                        : st.drB;
+                        : gTr.$4;
                     return Row(
                       spacing: 10,
                       children: <Widget>[
