@@ -2580,6 +2580,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
 
   Widget _skinTile(BuildContext c, BlueSkin s, double w) {
     final sel = s.id == _sk.id;
+    final hasReal = BlueSkinController.instance.hasRealAssets(s.id);
     return SizedBox(
       width: w,
       child: ElasticPress(
@@ -2606,7 +2607,32 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                       borderRadius: BorderRadius.circular(
                         _sk.isDefault ? 12 : _sk.r(12),
                       ),
-                      child: SkinThumb(skin: s, dark: _skDk),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: <Widget>[
+                          SkinThumb(skin: s, dark: _skDk),
+                          if (hasReal)
+                            Positioned(
+                              left: 4,
+                              top: 4,
+                              child: DecoratedBox(
+                                decoration: _rBox(const Color(0xCC111827), 6),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1.5,
+                                  ),
+                                  child: Text(
+                                    '原版',
+                                    style: _sC2(
+                                      c,
+                                    ).copyWith(color: _cWht, fontSize: 9.5),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                   Padding(
@@ -2614,7 +2640,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                     child: Row(
                       spacing: 4,
                       children: <Widget>[
-                        if (hasSkinEmblem(s.id))
+                        if (hasSkinEmblemOrAsset(s.id))
                           SkinEmblem(id: s.id, dark: _skDk, size: 15),
                         Expanded(
                           child: Text(
@@ -2883,6 +2909,329 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
     );
   }
 
+  Future<void> _importSkinArchive() async {
+    unawaited(HapticFeedback.selectionClick());
+    final res = await SkinAssetPackManager.pickAndImportArchive(
+      fallbackSkin: _sk.id,
+    );
+    if (!mounted) return;
+    if (res.ok) {
+      _upd(() {});
+      _FB.showBannerMsg(res.msg, kind: 'success');
+    } else if (res.msg != '已取消') {
+      _FB.showBannerMsg(res.msg, kind: 'error');
+    }
+  }
+
+  Future<void> _importSkinDirectory() async {
+    unawaited(HapticFeedback.selectionClick());
+    final res = await SkinAssetPackManager.pickAndImportDirectory(
+      fallbackSkin: _sk.id,
+    );
+    if (!mounted) return;
+    if (res.ok) {
+      _upd(() {});
+      _FB.showBannerMsg(res.msg, kind: 'success');
+    } else if (res.msg != '已取消') {
+      _FB.showBannerMsg(res.msg, kind: 'error');
+    }
+  }
+
+  Future<void> _importWindowsWallpapers() async {
+    unawaited(HapticFeedback.selectionClick());
+    final res = await SkinAssetPackManager.importLocalWindowsWallpapers();
+    if (!mounted) return;
+    if (res.ok) {
+      _upd(() {});
+      _FB.showBannerMsg(res.msg, kind: 'success');
+    } else {
+      _FB.showBannerMsg(res.msg, kind: 'error');
+    }
+  }
+
+  Future<void> _pickSkinSlot(BlueSkinId id, SkinAssetSlot slot) async {
+    unawaited(HapticFeedback.selectionClick());
+    final res = await SkinAssetPackManager.pickAndInstallSlot(id, slot);
+    if (!mounted) return;
+    if (res.ok) {
+      _upd(() {});
+      _FB.showBannerMsg(res.msg, kind: 'success');
+    } else if (res.msg != '已取消') {
+      _FB.showBannerMsg(res.msg, kind: 'error');
+    }
+  }
+
+  Future<void> _clearSkinSlot(BlueSkinId id, SkinAssetSlot slot) async {
+    unawaited(HapticFeedback.selectionClick());
+    await SkinAssetPackManager.clearSlot(id, slot);
+    if (!mounted) return;
+    _upd(() {});
+    _FB.showBannerMsg('已清除 ${slot.label}', kind: 'info');
+  }
+
+  Future<void> _clearCurSkinAssets(BlueSkin skin) async {
+    unawaited(HapticFeedback.selectionClick());
+    await SkinAssetPackManager.clearSkin(skin.id);
+    if (!mounted) return;
+    _upd(() {});
+    _FB.showBannerMsg('已清除「${skin.name}」的真实资源', kind: 'info');
+  }
+
+  Future<void> _clearAllSkinAssets() async {
+    unawaited(HapticFeedback.selectionClick());
+    await SkinAssetPackManager.clearAll();
+    if (!mounted) return;
+    _upd(() {});
+    _FB.showBannerMsg('已清空所有已挂载皮肤资源包', kind: 'info');
+  }
+
+  Future<void> _copyPackGuide() async {
+    unawaited(HapticFeedback.selectionClick());
+    await Clipboard.setData(
+      const ClipboardData(text: SkinAssetPackManager.packStructureGuide),
+    );
+    if (!mounted) return;
+    _FB.showBannerMsg('已复制真实资源包目录结构与导入说明', kind: 'success');
+  }
+
+  Widget _assetActionChip(
+    BuildContext c, {
+    required Glyph icon,
+    required String label,
+    required VoidCallback onTap,
+    Color? tone,
+  }) {
+    final col = tone ?? _cB;
+    return ElasticPress(
+      child: GestureDetector(
+        behavior: _hOp,
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: _rBox(
+            col.withValues(alpha: _isDk(c) ? 0.22 : 0.12),
+            11,
+            border: col.withValues(alpha: 0.42),
+          ),
+          child: Padding(
+            padding: _ehv(10, 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 5,
+              children: <Widget>[
+                GlyphIcon(icon, size: 13.5, color: col),
+                Text(label, style: _sC2(c).copyWith(color: col)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _realAssetPackBlock(BuildContext c) {
+    final ctrl = BlueSkinController.instance;
+    final cur = ctrl.skin;
+    final mountedSkins = ctrl.mountedSkinCount;
+    final totalAssets = ctrl.totalAssetCount;
+    final curCount = ctrl.assetCountFor(cur.id);
+    const editableSlots = <SkinAssetSlot>[
+      SkinAssetSlot.backdrop,
+      SkinAssetSlot.emblem,
+      SkinAssetSlot.orbIdle,
+      SkinAssetSlot.orbRunning,
+      SkinAssetSlot.titlebar,
+    ];
+    return DecoratedBox(
+      decoration: _blockDeco(c, r: 15),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: <Widget>[
+            Row(
+              spacing: 8,
+              children: <Widget>[
+                GlyphIcon(AppGlyphs.layers, size: 16, color: _cB),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: _caS,
+                    spacing: 2,
+                    children: <Widget>[
+                      Text('原版真实资源包（OpenRCT2 模式）', style: _sC1(c)),
+                      Text(
+                        totalAssets > 0
+                            ? '已挂载 $mountedSkins 套皮肤 · $totalAssets 项真实素材，渲染时直接替换自绘'
+                            : '直读本地 Minecraft .jar / RCT2 g1.dat / 仙剑1·玉桂狗图包 / Windows 壁纸',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: _sC2(c, b: false).copyWith(color: _mu(c)),
+                      ),
+                    ],
+                  ),
+                ),
+                if (totalAssets > 0)
+                  _badge(c, '$totalAssets 项', _cP, dot: true),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                _assetActionChip(
+                  c,
+                  icon: AppGlyphs.importFile,
+                  label: '导入资源包 (.zip/.jar)',
+                  onTap: _importSkinArchive,
+                ),
+                if (_kDesktop)
+                  _assetActionChip(
+                    c,
+                    icon: AppGlyphs.upload,
+                    label: '导入游戏目录',
+                    onTap: _importSkinDirectory,
+                  ),
+                if (Platform.isWindows)
+                  _assetActionChip(
+                    c,
+                    icon: AppGlyphs.devices,
+                    label: '读取本机 Windows 壁纸',
+                    onTap: _importWindowsWallpapers,
+                  ),
+                _assetActionChip(
+                  c,
+                  icon: AppGlyphs.copy,
+                  label: '复制目录规范',
+                  onTap: _copyPackGuide,
+                  tone: _mu(c),
+                ),
+                if (totalAssets > 0)
+                  _assetActionChip(
+                    c,
+                    icon: AppGlyphs.delete,
+                    label: '清空全部',
+                    onTap: _clearAllSkinAssets,
+                    tone: _cR,
+                  ),
+              ],
+            ),
+            DecoratedBox(
+              decoration: _rBox(
+                _skBg(c, SurfaceLevel.inset),
+                12,
+                border: _skLine(SkinRole.input),
+                role: SkinRole.input,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: <Widget>[
+                    Row(
+                      mainAxisAlignment: _mSB,
+                      spacing: 8,
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            '当前皮肤「${cur.name}」槽位（点按替换原版贴图）',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _sC2(c).copyWith(color: _mu(c)),
+                          ),
+                        ),
+                        if (curCount > 0)
+                          GestureDetector(
+                            behavior: _hOp,
+                            onTap: () => _clearCurSkinAssets(cur),
+                            child: Text(
+                              '清空本皮肤 ($curCount)',
+                              style: _sC2(c).copyWith(color: _cR),
+                            ),
+                          ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: <Widget>[
+                        for (final slot in editableSlots)
+                          () {
+                            final mountedPath = ctrl.assetPathFor(cur.id, slot);
+                            final has = mountedPath != null;
+                            final col = has ? _cP : _mu(c);
+                            return DecoratedBox(
+                              decoration: _rBox(
+                                has
+                                    ? _cP.withValues(
+                                        alpha: _isDk(c) ? 0.2 : 0.12,
+                                      )
+                                    : _blockBg(c),
+                                10,
+                                border: has
+                                    ? _cP.withValues(alpha: 0.45)
+                                    : _skLine(SkinRole.block),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 5,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 5,
+                                  children: <Widget>[
+                                    GestureDetector(
+                                      behavior: _hOp,
+                                      onTap: () => _pickSkinSlot(cur.id, slot),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        spacing: 4,
+                                        children: <Widget>[
+                                          GlyphIcon(
+                                            has
+                                                ? AppGlyphs.check
+                                                : AppGlyphs.photos,
+                                            size: 12.5,
+                                            color: col,
+                                          ),
+                                          Text(
+                                            slot.label,
+                                            style: _sC2(c).copyWith(
+                                              color: has ? col : _fg(c),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (has)
+                                      GestureDetector(
+                                        behavior: _hOp,
+                                        onTap: () =>
+                                            _clearSkinSlot(cur.id, slot),
+                                        child: GlyphIcon(
+                                          AppGlyphs.close,
+                                          size: 12,
+                                          color: _cR,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }(),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _skinGalleryCard(BuildContext c) {
     final ctrl = BlueSkinController.instance;
     final cur = ctrl.skin;
@@ -2903,7 +3252,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                   spacing: 6,
                   children: <Widget>[
                     Text('主题风格', style: _sSb(c)),
-                    if (hasSkinEmblem(cur.id))
+                    if (hasSkinEmblemOrAsset(cur.id))
                       SkinEmblem(id: cur.id, dark: _skDk, size: 18),
                   ],
                 ),
@@ -2912,9 +3261,10 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
             ),
             _txt(
               c,
-              '${BlueSkins.all.length} 套主题，手机与桌面通用，点按即时切换；IP 与游戏主题自带标志性图案，亦支持上传自定义背景图。',
+              '${BlueSkins.all.length} 套主题，支持导入原版游戏/系统真实资源包替代矢量自绘，亦支持全局自定义背景图。',
               cap: true,
             ),
+            _realAssetPackBlock(c),
             _customBgBlock(c),
             _skinGroup(c, '萌系治愈', <BlueSkin>[
               for (final s in BlueSkins.all)

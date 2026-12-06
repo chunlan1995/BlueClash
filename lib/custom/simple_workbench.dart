@@ -24,6 +24,7 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
 
 import 'blue_skin.dart';
+import 'blue_skin_assets.dart';
 import 'blue_skin_paint.dart';
 import 'blue_updater.dart';
 import 'blueclash_bridge.dart';
@@ -247,7 +248,8 @@ class _WorkbenchBackdropHost extends StatelessWidget {
       builder: (ctx, _) {
         final ctrl = BlueSkinController.instance;
         final skin = ctrl.skin;
-        if (skin.isDefault && !ctrl.hasCustomBg) {
+        final skinBg = ctrl.assetPathFor(skin.id, SkinAssetSlot.backdrop);
+        if (skin.isDefault && !ctrl.hasCustomBg && skinBg == null) {
           return const SizedBox.shrink();
         }
         final pageCol = _skBg(ctx, SurfaceLevel.page);
@@ -260,6 +262,8 @@ class _WorkbenchBackdropHost extends StatelessWidget {
           customBgOpacity: ctrl.customBgOpacity,
           customBgBlur: ctrl.customBgBlur,
           customBgRev: ctrl.customBgRev,
+          skinAssetBgPath: skinBg,
+          assetPackRev: ctrl.assetPackRev,
         );
       },
     );
@@ -504,9 +508,170 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
 
   @override
   Widget build(BuildContext context) {
+    final ctrl = BlueSkinController.instance;
     final skin = _sk;
+    final orbPath =
+        ctrl.assetPathFor(
+          skin.id,
+          widget.running ? SkinAssetSlot.orbRunning : SkinAssetSlot.orbIdle,
+        ) ??
+        ctrl.assetPathFor(
+          skin.id,
+          widget.running ? SkinAssetSlot.orbIdle : SkinAssetSlot.orbRunning,
+        );
     final coarse = skin.motion <= 0;
     final custom = SkinOrbPainter.handles(skin.id);
+    Widget orbBody;
+    if (orbPath != null) {
+      final pixelArt = BlueSkinController.isPixelArtSkin(skin.id);
+      final ringCol = widget.busy
+          ? _cW
+          : (widget.running ? _cP : skin.primaryFor(widget.dark));
+      final rad = skin.square ? 4.0 : 26.0;
+      orbBody = DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(rad),
+            side: BorderSide(
+              color: ringCol.withValues(alpha: widget.running ? 0.92 : 0.55),
+              width: widget.running ? 2.5 : 1.5,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(2.5),
+          child: ClipRSuperellipse(
+            borderRadius: BorderRadius.circular((rad - 2.5).clamp(2.0, 24.0)),
+            child: SizedBox.square(
+              dimension: 79,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  Image.file(
+                    File(orbPath),
+                    key: ValueKey<String>('$orbPath#${ctrl.assetPackRev}'),
+                    fit: BoxFit.cover,
+                    cacheWidth: 256,
+                    gaplessPlayback: true,
+                    filterQuality: pixelArt
+                        ? FilterQuality.none
+                        : FilterQuality.medium,
+                    errorBuilder: (_, _, _) => ColoredBox(color: ringCol),
+                  ),
+                  if (widget.busy)
+                    ColoredBox(
+                      color: const Color(0x66000000),
+                      child: Center(
+                        child: RotationTransition(
+                          turns: _orbitCtrl,
+                          child: GlyphIcon(
+                            AppGlyphs.sync,
+                            size: 24,
+                            color: _cWht,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    Positioned(
+                      right: 5,
+                      bottom: 5,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color:
+                              (widget.running ? _cP : const Color(0xCC111827))
+                                  .withValues(alpha: 0.9),
+                          shape: RoundedSuperellipseBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(3.5),
+                          child: AnimatedBuilder(
+                            animation: _morphCtrl,
+                            builder: (ctx, _) => GlyphIcon(
+                              AppGlyphs.playPause(
+                                _morphCtrl.value.clamp(0.0, 1.0),
+                              ),
+                              size: 13,
+                              color: _cWht,
+                              fill: 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } else {
+      orbBody = CustomPaint(
+        willChange: _needsOrbit,
+        painter: custom
+            ? SkinOrbPainter(
+                skin: skin,
+                phaseListenable: _orbitCtrl,
+                morphListenable: _morphCtrl,
+                stepped: coarse,
+                running: widget.running,
+                busy: widget.busy,
+                repaint: _repaintListenable,
+              )
+            : _LivingOrbPainter(
+                phaseListenable: _orbitCtrl,
+                morphListenable: _morphCtrl,
+                stepped: coarse,
+                running: widget.running,
+                busy: widget.busy,
+                dark: widget.dark,
+                repaint: _repaintListenable,
+              ),
+        child: SizedBox.square(
+          dimension: 84,
+          child: Center(
+            child: widget.busy
+                ? RotationTransition(
+                    turns: _orbitCtrl,
+                    child: GlyphIcon(
+                      AppGlyphs.sync,
+                      size: 26,
+                      color: custom
+                          ? skinOrbInk(
+                              skin,
+                              running: widget.running,
+                              busy: true,
+                            )
+                          : _cWht,
+                    ),
+                  )
+                : AnimatedBuilder(
+                    animation: _morphCtrl,
+                    builder: (ctx, _) {
+                      final morph = _morphCtrl.value.clamp(0.0, 1.0);
+                      final ink = custom
+                          ? skinOrbInk(
+                              skin,
+                              running: widget.running || morph > 0.45,
+                              busy: false,
+                            )
+                          : (widget.running || morph > 0.45)
+                          ? _cWht
+                          : (widget.dark ? _cD : _cB);
+                      return GlyphIcon(
+                        AppGlyphs.playPause(morph),
+                        size: 26,
+                        color: ink,
+                        fill: 1,
+                      );
+                    },
+                  ),
+          ),
+        ),
+      );
+    }
     return ElasticPress(
       enabled: !widget.busy && widget.onTap != null,
       child: GestureDetector(
@@ -517,71 +682,7 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
                 HapticFeedback.mediumImpact();
                 widget.onTap!();
               },
-        child: RepaintBoundary(
-          child: CustomPaint(
-            willChange: _needsOrbit,
-            painter: custom
-                ? SkinOrbPainter(
-                    skin: skin,
-                    phaseListenable: _orbitCtrl,
-                    morphListenable: _morphCtrl,
-                    stepped: coarse,
-                    running: widget.running,
-                    busy: widget.busy,
-                    repaint: _repaintListenable,
-                  )
-                : _LivingOrbPainter(
-                    phaseListenable: _orbitCtrl,
-                    morphListenable: _morphCtrl,
-                    stepped: coarse,
-                    running: widget.running,
-                    busy: widget.busy,
-                    dark: widget.dark,
-                    repaint: _repaintListenable,
-                  ),
-            child: SizedBox.square(
-              dimension: 84,
-              child: Center(
-                child: widget.busy
-                    ? RotationTransition(
-                        turns: _orbitCtrl,
-                        child: GlyphIcon(
-                          AppGlyphs.sync,
-                          size: 26,
-                          color: custom
-                              ? skinOrbInk(
-                                  skin,
-                                  running: widget.running,
-                                  busy: true,
-                                )
-                              : _cWht,
-                        ),
-                      )
-                    : AnimatedBuilder(
-                        animation: _morphCtrl,
-                        builder: (ctx, _) {
-                          final morph = _morphCtrl.value.clamp(0.0, 1.0);
-                          final ink = custom
-                              ? skinOrbInk(
-                                  skin,
-                                  running: widget.running || morph > 0.45,
-                                  busy: false,
-                                )
-                              : (widget.running || morph > 0.45)
-                              ? _cWht
-                              : (widget.dark ? _cD : _cB);
-                          return GlyphIcon(
-                            AppGlyphs.playPause(morph),
-                            size: 26,
-                            color: ink,
-                            fill: 1,
-                          );
-                        },
-                      ),
-              ),
-            ),
-          ),
-        ),
+        child: RepaintBoundary(child: orbBody),
       ),
     );
   }
@@ -3539,7 +3640,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                         mainAxisSize: MainAxisSize.min,
                         spacing: 7,
                         children: <Widget>[
-                          if (hasSkinEmblem(_sk.id))
+                          if (hasSkinEmblemOrAsset(_sk.id))
                             SkinEmblem(id: _sk.id, dark: _skDk, size: 22),
                           Flexible(
                             child: Text(
@@ -3956,7 +4057,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                                   final isDesktop = box.maxWidth >= 820;
                                   final isCompact = box.maxWidth < 720;
                                   final cacheSig =
-                                      '${skin.id.name}:$_skDk:${BlueSkinController.instance.hasCustomBg}:$isDesktop:$isCompact:${scrollBottom.round()}:$run:$curSubSig:$_busy:$_startStage:$_syncingAll';
+                                      '${skin.id.name}:$_skDk:${BlueSkinController.instance.hasCustomBg}:${BlueSkinController.instance.assetPackRev}:$isDesktop:$isCompact:${scrollBottom.round()}:$run:$curSubSig:$_busy:$_startStage:$_syncingAll';
                                   if (cacheSig != _tabCacheSig) {
                                     _tabCacheSig = cacheSig;
                                     _tabSlots.fillRange(

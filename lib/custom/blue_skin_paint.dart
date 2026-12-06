@@ -2227,6 +2227,10 @@ bool hasSkinEmblem(BlueSkinId id) => switch (id) {
   _ => false,
 };
 
+bool hasSkinEmblemOrAsset(BlueSkinId id) =>
+    hasSkinEmblem(id) ||
+    BlueSkinController.instance.assetPathFor(id, SkinAssetSlot.emblem) != null;
+
 void paintSkinEmblem(
   Canvas c,
   Offset center,
@@ -2861,6 +2865,30 @@ class SkinEmblem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ctrl = BlueSkinController.instance;
+    final realPath = ctrl.assetPathFor(id, SkinAssetSlot.emblem);
+    if (realPath != null) {
+      final pixelArt = BlueSkinController.isPixelArtSkin(id);
+      final img = Image.file(
+        File(realPath),
+        key: ValueKey<String>('$realPath#${ctrl.assetPackRev}'),
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        cacheWidth: (size * 3).round().clamp(32, 256),
+        gaplessPlayback: true,
+        filterQuality: pixelArt ? FilterQuality.none : FilterQuality.medium,
+        errorBuilder: (_, _, _) => hasSkinEmblem(id)
+            ? CustomPaint(
+                size: Size.square(size),
+                painter: _EmblemPainter(id, dark, opacity),
+              )
+            : const SizedBox.shrink(),
+      );
+      return RepaintBoundary(
+        child: opacity < 0.999 ? Opacity(opacity: opacity, child: img) : img,
+      );
+    }
     if (!hasSkinEmblem(id)) return const SizedBox.shrink();
     return RepaintBoundary(
       child: CustomPaint(
@@ -2883,6 +2911,8 @@ class SkinBackdrop extends StatefulWidget {
     this.customBgOpacity = 0.55,
     this.customBgBlur = 0.0,
     this.customBgRev = 0,
+    this.skinAssetBgPath,
+    this.assetPackRev = 0,
   });
 
   final BlueSkin skin;
@@ -2894,6 +2924,8 @@ class SkinBackdrop extends StatefulWidget {
   final double customBgOpacity;
   final double customBgBlur;
   final int customBgRev;
+  final String? skinAssetBgPath;
+  final int assetPackRev;
 
   @override
   State<SkinBackdrop> createState() => _SkinBackdropState();
@@ -2908,7 +2940,20 @@ class _SkinBackdropState extends State<SkinBackdrop>
   );
   ValueNotifier<double>? _tick;
 
-  bool get _live => widget.animate && widget.skin.ambient;
+  String get _resolvedSkinBgPath =>
+      (widget.skinAssetBgPath ??
+              BlueSkinController.instance.assetPathFor(
+                widget.skin.id,
+                SkinAssetSlot.backdrop,
+              ))
+          ?.trim() ??
+      '';
+
+  bool get _usingCustomBg => (widget.customBgPath?.trim() ?? '').isNotEmpty;
+
+  bool get _hasRealSkinBg => !_usingCustomBg && _resolvedSkinBgPath.isNotEmpty;
+
+  bool get _live => widget.animate && widget.skin.ambient && !_hasRealSkinBg;
 
   ValueListenable<double> get _ambientSource {
     if (widget.fps <= 0) return _ctrl;
@@ -2961,9 +3006,21 @@ class _SkinBackdropState extends State<SkinBackdrop>
   @override
   Widget build(BuildContext context) {
     final live = _live;
-    final path = widget.customBgPath;
-    final hasPhoto = path != null && path.trim().isNotEmpty;
-    final scrimAlpha = (1.0 - widget.customBgOpacity).clamp(0.05, 0.85);
+    final usingCustom = _usingCustomBg;
+    final skinBg = _resolvedSkinBgPath;
+    final path = usingCustom ? widget.customBgPath!.trim() : skinBg;
+    final hasPhoto = path.isNotEmpty;
+    final scrimAlpha = usingCustom
+        ? (1.0 - widget.customBgOpacity).clamp(0.05, 0.85)
+        : (widget.dark ? 0.36 : 0.22);
+    final blurSigma = usingCustom ? widget.customBgBlur : 0.0;
+    final rev = usingCustom
+        ? widget.customBgRev
+        : (widget.assetPackRev != 0
+              ? widget.assetPackRev
+              : BlueSkinController.instance.assetPackRev);
+    final pixelArt =
+        !usingCustom && BlueSkinController.isPixelArtSkin(widget.skin.id);
     Widget staticBackdrop() => RepaintBoundary(
       child: CustomPaint(
         isComplex: true,
@@ -2979,21 +3036,21 @@ class _SkinBackdropState extends State<SkinBackdrop>
           : 1280;
       Widget img = Image.file(
         File(path),
-        key: ValueKey<String>('$path#${widget.customBgRev}'),
+        key: ValueKey<String>('$path#$rev'),
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
         cacheWidth: targetW,
         gaplessPlayback: true,
-        filterQuality: FilterQuality.low,
+        filterQuality: pixelArt ? FilterQuality.none : FilterQuality.low,
         errorBuilder: (_, _, _) => staticBackdrop(),
       );
-      if (widget.customBgBlur > 0.2) {
+      if (blurSigma > 0.2) {
         img = ClipRect(
           child: ImageFiltered(
             imageFilter: ui.ImageFilter.blur(
-              sigmaX: widget.customBgBlur,
-              sigmaY: widget.customBgBlur,
+              sigmaX: blurSigma,
+              sigmaY: blurSigma,
             ),
             child: img,
           ),
@@ -3182,14 +3239,63 @@ class SkinThumb extends StatelessWidget {
   final bool dark;
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(
-      isComplex: true,
-      willChange: false,
-      painter: _ThumbPainter(skin, dark),
-      size: Size.infinite,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final ctrl = BlueSkinController.instance;
+    final thumbPath =
+        ctrl.assetPathFor(skin.id, SkinAssetSlot.thumb) ??
+        ctrl.assetPathFor(skin.id, SkinAssetSlot.backdrop);
+    if (thumbPath != null) {
+      final pixelArt = BlueSkinController.isPixelArtSkin(skin.id);
+      final emblemPath = ctrl.assetPathFor(skin.id, SkinAssetSlot.emblem);
+      return RepaintBoundary(
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            Image.file(
+              File(thumbPath),
+              key: ValueKey<String>('$thumbPath#${ctrl.assetPackRev}'),
+              fit: BoxFit.cover,
+              cacheWidth: 240,
+              gaplessPlayback: true,
+              filterQuality: pixelArt ? FilterQuality.none : FilterQuality.low,
+              errorBuilder: (_, _, _) => CustomPaint(
+                isComplex: true,
+                willChange: false,
+                painter: _ThumbPainter(skin, dark),
+                size: Size.infinite,
+              ),
+            ),
+            if (emblemPath != null)
+              Positioned(
+                right: 5,
+                bottom: 5,
+                child: Image.file(
+                  File(emblemPath),
+                  key: ValueKey<String>('$emblemPath#${ctrl.assetPackRev}'),
+                  width: 22,
+                  height: 22,
+                  fit: BoxFit.contain,
+                  cacheWidth: 64,
+                  gaplessPlayback: true,
+                  filterQuality: pixelArt
+                      ? FilterQuality.none
+                      : FilterQuality.medium,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    return RepaintBoundary(
+      child: CustomPaint(
+        isComplex: true,
+        willChange: false,
+        painter: _ThumbPainter(skin, dark),
+        size: Size.infinite,
+      ),
+    );
+  }
 }
 
 Color skinOrbInk(

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:blue_clash/common/common.dart';
 import 'package:blue_clash/ui/icons/icons.dart';
 import 'package:blue_clash/ui/ui.dart';
@@ -76,6 +78,29 @@ class SkinWindowHeaderBar extends StatelessWidget {
       );
 
   Widget _buildBackground(BuildContext context, bool dk, SkinSurfaces sf) {
+    final ctrl = BlueSkinController.instance;
+    final tbPath = ctrl.assetPathFor(skin.id, SkinAssetSlot.titlebar);
+    if (tbPath != null) {
+      final pixelArt = BlueSkinController.isPixelArtSkin(skin.id);
+      return Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Image.file(
+            File(tbPath),
+            key: ValueKey<String>('$tbPath#${ctrl.assetPackRev}'),
+            fit: BoxFit.cover,
+            cacheWidth: 1024,
+            gaplessPlayback: true,
+            filterQuality: pixelArt ? FilterQuality.none : FilterQuality.low,
+            errorBuilder: (_, _, _) => ColoredBox(color: sf.card),
+          ),
+          ColoredBox(
+            color: (dk ? const Color(0xFF000000) : const Color(0xFFFFFFFF))
+                .withValues(alpha: dk ? 0.24 : 0.14),
+          ),
+        ],
+      );
+    }
     return switch (skin.id) {
       BlueSkinId.win95 => const DecoratedBox(
         decoration: ShapeDecoration(
@@ -424,7 +449,7 @@ class SkinWindowHeaderBar extends StatelessWidget {
     return Row(
       spacing: 6,
       children: <Widget>[
-        if (hasSkinEmblem(skin.id))
+        if (hasSkinEmblemOrAsset(skin.id))
           SkinEmblem(id: skin.id, dark: dk, size: 17)
         else if (skin.id != BlueSkinId.terminal &&
             skin.id != BlueSkinId.gameboy)

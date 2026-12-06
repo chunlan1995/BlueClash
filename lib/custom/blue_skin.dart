@@ -1329,8 +1329,8 @@ abstract final class BlueSkins {
 
   static const paladin = BlueSkin(
     id: BlueSkinId.paladin,
-    name: '仙剑奇侠传',
-    era: '蜀山问剑 · 1995',
+    name: '仙剑奇侠传 1',
+    era: 'DOS / 98 柔情 · 1995',
     windows: false,
     group: SkinGroup.gaming,
     primary: Color(0xFF237A6E),
@@ -1378,8 +1378,8 @@ abstract final class BlueSkins {
 
   static const rct = BlueSkin(
     id: BlueSkinId.rct,
-    name: '过山车大亨',
-    era: '经典乐园 · 1999',
+    name: '过山车大亨 2',
+    era: '经典乐园 · 2002',
     windows: false,
     group: SkinGroup.gaming,
     brightness: Brightness.light,
@@ -1414,8 +1414,8 @@ abstract final class BlueSkins {
 
   static const minecraft = BlueSkin(
     id: BlueSkinId.minecraft,
-    name: '方块世界',
-    era: '像素红石 · 2009',
+    name: 'Minecraft',
+    era: '像素沙盒 · 2009',
     windows: false,
     group: SkinGroup.gaming,
     primary: Color(0xFF4F9332),
@@ -1454,8 +1454,8 @@ abstract final class BlueSkins {
     ),
     radius: 0,
     pill: false,
-    motion: 0.45,
-    motionKind: SkinMotion.stepped,
+    motion: 0.9,
+    motionKind: SkinMotion.smooth,
     wave: SkinWave.bars,
     ambient: true,
     glow: Color(0xFF45E0D0),
@@ -1651,6 +1651,9 @@ class BlueSkinController extends ChangeNotifier {
   double _customBgOpacity = 0.55;
   double _customBgBlur = 0.0;
   int _customBgRev = 0;
+  final Map<BlueSkinId, Map<SkinAssetSlot, String>> _skinAssets =
+      <BlueSkinId, Map<SkinAssetSlot, String>>{};
+  int _assetPackRev = 0;
   bool dark = false;
 
   BlueSkin get skin => _skin;
@@ -1660,10 +1663,79 @@ class BlueSkinController extends ChangeNotifier {
   double get customBgOpacity => _customBgOpacity;
   double get customBgBlur => _customBgBlur;
   int get customBgRev => _customBgRev;
+  int get assetPackRev => _assetPackRev;
   bool get hasCustomBg =>
       _customBgPath != null && _customBgPath!.trim().isNotEmpty;
   String get caption =>
       _windowTitle == 'BlueClash' ? 'BlueClash' : 'BlueClash - $_windowTitle';
+
+  static bool isPixelArtSkin(BlueSkinId id) => switch (id) {
+    BlueSkinId.rct ||
+    BlueSkinId.minecraft ||
+    BlueSkinId.win95 ||
+    BlueSkinId.win98 ||
+    BlueSkinId.dos ||
+    BlueSkinId.gameboy => true,
+    _ => false,
+  };
+
+  String? assetPathFor(BlueSkinId id, SkinAssetSlot slot) {
+    final p = _skinAssets[id]?[slot];
+    return (p != null && p.trim().isNotEmpty) ? p : null;
+  }
+
+  bool hasRealAssets(BlueSkinId id) => (_skinAssets[id]?.isNotEmpty ?? false);
+
+  int assetCountFor(BlueSkinId id) => _skinAssets[id]?.length ?? 0;
+
+  int get mountedSkinCount => _skinAssets.length;
+
+  int get totalAssetCount {
+    var n = 0;
+    for (final m in _skinAssets.values) {
+      n += m.length;
+    }
+    return n;
+  }
+
+  void replaceSkinAssets(Map<BlueSkinId, Map<SkinAssetSlot, String>> next) {
+    _skinAssets
+      ..clear()
+      ..addAll(<BlueSkinId, Map<SkinAssetSlot, String>>{
+        for (final e in next.entries)
+          if (e.value.isNotEmpty)
+            e.key: Map<SkinAssetSlot, String>.from(e.value),
+      });
+    _assetPackRev++;
+    notifyListeners();
+  }
+
+  void setSkinAsset(BlueSkinId id, SkinAssetSlot slot, String? path) {
+    final clean = (path != null && path.trim().isNotEmpty) ? path.trim() : null;
+    if (clean == null) {
+      final m = _skinAssets[id];
+      if (m == null || !m.containsKey(slot)) return;
+      m.remove(slot);
+      if (m.isEmpty) _skinAssets.remove(id);
+    } else {
+      (_skinAssets[id] ??= <SkinAssetSlot, String>{})[slot] = clean;
+    }
+    _assetPackRev++;
+    notifyListeners();
+  }
+
+  void clearSkinAssets(BlueSkinId id) {
+    if (_skinAssets.remove(id) == null) return;
+    _assetPackRev++;
+    notifyListeners();
+  }
+
+  void clearAllSkinAssets() {
+    if (_skinAssets.isEmpty) return;
+    _skinAssets.clear();
+    _assetPackRev++;
+    notifyListeners();
+  }
 
   static double _clampOpacity(double v) => v.clamp(0.15, 0.95).toDouble();
   static double _clampBlur(double v) => v.clamp(0.0, 18.0).toDouble();
@@ -1750,4 +1822,17 @@ class BlueSkinController extends ChangeNotifier {
     _windowTitle = next;
     titleListenable.value = caption;
   }
+}
+
+enum SkinAssetSlot {
+  backdrop('backdrop', '背景图'),
+  emblem('emblem', '标志 / 角色'),
+  orbIdle('orb_idle', '待机按钮'),
+  orbRunning('orb_running', '运行按钮'),
+  titlebar('titlebar', '标题栏贴图'),
+  thumb('thumb', '预览封面');
+
+  const SkinAssetSlot(this.fileStem, this.label);
+  final String fileStem;
+  final String label;
 }

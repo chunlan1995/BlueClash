@@ -31,6 +31,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'blue_skin.dart';
+import 'blue_skin_assets.dart';
 
 enum FallbackMode { proxy, overseas, direct }
 
@@ -5722,6 +5723,7 @@ class BlueClashBridge {
     } catch (_) {
     } finally {
       autoCompanion = true;
+      unawaited(SkinAssetPackManager.loadFromDisk());
       await ensureGeoIpLoaded();
       await reloadMergedFromDisk();
       if (!c.isCompleted) c.complete();
