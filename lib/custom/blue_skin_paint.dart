@@ -129,18 +129,25 @@ class SkinBorder extends OutlinedBorder {
       c.drawRect(Rect.fromLTRB(l + 1, t + 1, rt, b), o..color = _white);
       return;
     }
+    final p = Paint()
+      ..strokeWidth = 1
+      ..isAntiAlias = false;
     final hiO = sunken ? const Color(0xFF808080) : _white;
     final loO = sunken ? _white : _black;
     final hiI = sunken ? const Color(0xFF404040) : const Color(0xFFDFDFDF);
     final loI = sunken ? const Color(0xFFDFDFDF) : const Color(0xFF808080);
-    _line(c, Offset(l, b), Offset(l, t), hiO);
-    _line(c, Offset(l, t), Offset(rt, t), hiO);
-    _line(c, Offset(rt, t), Offset(rt, b), loO);
-    _line(c, Offset(rt, b), Offset(l, b), loO);
-    _line(c, Offset(l + 1, b - 1), Offset(l + 1, t + 1), hiI);
-    _line(c, Offset(l + 1, t + 1), Offset(rt - 1, t + 1), hiI);
-    _line(c, Offset(rt - 1, t + 1), Offset(rt - 1, b - 1), loI);
-    _line(c, Offset(rt - 1, b - 1), Offset(l + 1, b - 1), loI);
+    p.color = hiO;
+    c.drawLine(Offset(l, b), Offset(l, t), p);
+    c.drawLine(Offset(l, t), Offset(rt, t), p);
+    p.color = loO;
+    c.drawLine(Offset(rt, t), Offset(rt, b), p);
+    c.drawLine(Offset(rt, b), Offset(l, b), p);
+    p.color = hiI;
+    c.drawLine(Offset(l + 1, b - 1), Offset(l + 1, t + 1), p);
+    c.drawLine(Offset(l + 1, t + 1), Offset(rt - 1, t + 1), p);
+    p.color = loI;
+    c.drawLine(Offset(rt - 1, t + 1), Offset(rt - 1, b - 1), p);
+    c.drawLine(Offset(rt - 1, b - 1), Offset(l + 1, b - 1), p);
   }
 
   void _brackets(Canvas c, Rect r, Color col, double len, double w) {
@@ -1602,13 +1609,19 @@ void paintSkinBackdrop(
           ),
       );
       final grid = Paint()
+        ..style = PaintingStyle.stroke
         ..color = const Color(0x2B254A20)
         ..strokeWidth = 1;
-      const iso = 36.0;
+      const iso = 44.0;
+      final gridPath = Path();
       for (var x = -h; x < w + h; x += iso) {
-        c.drawLine(Offset(x, 0), Offset(x + h * 0.9, h), grid);
-        c.drawLine(Offset(x, 0), Offset(x - h * 0.9, h), grid);
+        gridPath
+          ..moveTo(x, 0)
+          ..lineTo(x + h * 0.9, h)
+          ..moveTo(x, 0)
+          ..lineTo(x - h * 0.9, h);
       }
+      c.drawPath(gridPath, grid);
       final track = Path()
         ..moveTo(-10, h * 0.74)
         ..cubicTo(w * 0.2, h * 0.74, w * 0.28, h * 0.22, w * 0.46, h * 0.34)

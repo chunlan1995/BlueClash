@@ -505,7 +505,7 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
   @override
   Widget build(BuildContext context) {
     final skin = _sk;
-    final coarse = skin.motion <= 0 || skin.motionKind == SkinMotion.stepped;
+    final coarse = skin.motion <= 0;
     final custom = SkinOrbPainter.handles(skin.id);
     return ElasticPress(
       enabled: !widget.busy && widget.onTap != null,

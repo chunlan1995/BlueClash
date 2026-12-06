@@ -96,15 +96,6 @@ class SkinSurfaces {
   final Color? accent;
 }
 
-class _StepCurve extends Curve {
-  const _StepCurve(this.steps);
-  final int steps;
-
-  @override
-  double transformInternal(double t) =>
-      t >= 1.0 ? 1.0 : (t * steps).ceilToDouble() / steps;
-}
-
 class BlueSkin {
   const BlueSkin({
     required this.id,
@@ -199,7 +190,7 @@ class BlueSkin {
     SkinMotion.spring => const Cubic(0.18, 1.25, 0.4, 1.0),
     SkinMotion.smooth => Curves.easeOutCubic,
     SkinMotion.instant => Curves.linear,
-    SkinMotion.stepped => const _StepCurve(4),
+    SkinMotion.stepped => Curves.easeOutQuart,
     SkinMotion.glitch => Curves.easeOutExpo,
     SkinMotion.drift => Curves.easeInOutSine,
     SkinMotion.slide => Curves.easeOutExpo,
@@ -208,7 +199,7 @@ class BlueSkin {
 
   Curve get pop => switch (motionKind) {
     SkinMotion.spring || SkinMotion.smooth => Curves.easeOutBack,
-    SkinMotion.stepped => const _StepCurve(3),
+    SkinMotion.stepped => Curves.easeOutCubic,
     _ => curve,
   };
 
@@ -1415,8 +1406,8 @@ abstract final class BlueSkins {
     ),
     radius: 0.06,
     pill: false,
-    motion: 0.5,
-    motionKind: SkinMotion.stepped,
+    motion: 0.9,
+    motionKind: SkinMotion.smooth,
     wave: SkinWave.bars,
     ambient: true,
   );

@@ -643,4 +643,28 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test(
+    'every skin uses continuous smooth motion curves without stair-stepping',
+    () {
+      for (final skin in BlueSkins.all) {
+        final a = skin.curve.transform(0.11);
+        final b = skin.curve.transform(0.19);
+        expect(
+          a,
+          isNot(equals(b)),
+          reason: '${skin.id.name} curve should not quantize into stair steps',
+        );
+        final pa = skin.pop.transform(0.11);
+        final pb = skin.pop.transform(0.19);
+        expect(
+          pa,
+          isNot(equals(pb)),
+          reason:
+              '${skin.id.name} pop curve should not quantize into stair steps',
+        );
+      }
+      expect(BlueSkins.rct.motionKind, SkinMotion.smooth);
+    },
+  );
 }
