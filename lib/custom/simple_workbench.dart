@@ -3755,7 +3755,6 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
 
   Widget _buildScopedTabBody(
     int tabIndex,
-    List<SubRichItem> richSubs,
     bool run,
     bool isDesktop,
     bool isCompact,
@@ -3788,7 +3787,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             return _buildSubsPage(
               tCtx,
               tRef.read(guardianProvider),
-              richSubs,
+              _FB.watchRichProfiles(tRef),
               run,
               isDesktop,
             );
@@ -3815,7 +3814,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             return _buildCountryPage(
               tCtx,
               tRef.read(guardianProvider),
-              richSubs,
+              _FB.watchRichProfiles(tRef),
               isDesktop,
             );
           case 3:
@@ -3903,6 +3902,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             );
             return _buildSettingsPage(
               tCtx,
+              tRef,
               tRef.read(guardianProvider),
               run,
               isDesktop,
@@ -3933,7 +3933,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             return _buildOverviewPage(
               tCtx,
               tRef.read(guardianProvider),
-              richSubs,
+              _FB.watchRichProfiles(tRef),
               run,
               sysPx,
               tunOn,
@@ -4089,7 +4089,6 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                                         ),
                                         child: _buildScopedTabBody(
                                           tabIndex,
-                                          richSubs,
                                           run,
                                           isDesktop,
                                           isCompact,

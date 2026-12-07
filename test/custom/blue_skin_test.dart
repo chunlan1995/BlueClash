@@ -667,4 +667,25 @@ void main() {
       expect(BlueSkins.rct.motionKind, SkinMotion.smooth);
     },
   );
+
+  test(
+    'cached workbench tab builders never watch providers on outer ref instead of scoped tRef',
+    () {
+      final outerWatchRx = RegExp(
+        r'\b(watch[A-Za-z0-9_]*\(\s*ref\b|ref\.watch\()',
+      );
+      for (final path in const <String>[
+        'lib/custom/simple_workbench_cards.dart',
+        'lib/custom/simple_workbench_skin.dart',
+      ]) {
+        final content = File(path).readAsStringSync();
+        expect(
+          outerWatchRx.hasMatch(content),
+          isFalse,
+          reason:
+              '$path must watch providers via scoped Consumer tRef so cached tabs update immediately',
+        );
+      }
+    },
+  );
 }

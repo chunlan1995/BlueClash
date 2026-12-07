@@ -7717,14 +7717,15 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
 
   Widget _buildSettingsPage(
     BuildContext c,
+    WidgetRef tRef,
     GuardianState st,
     bool run,
     bool isDesktop,
   ) {
     final dk = _isDk(c),
-        sysCfg = _FB.watchSysSettings(ref),
-        themeCfg = _FB.watchThemeCfg(ref),
-        tunOn = _FB.watchTunEnabled(ref);
+        sysCfg = _FB.watchSysSettings(tRef),
+        themeCfg = _FB.watchThemeCfg(tRef),
+        tunOn = _FB.watchTunEnabled(tRef);
     Widget segTab(String id, Glyph glyph, String lbl, {String? badgeTxt}) {
       final sel = _setSect == id;
       return Expanded(
@@ -8056,7 +8057,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
 
       Widget? hotKeyCard;
       if (_kDesktop) {
-        final hkRows = _FB.watchHotKeyRows(ref);
+        final hkRows = _FB.watchHotKeyRows(tRef);
         hotKeyCard = DecoratedBox(
           decoration: _cardDeco(c),
           child: Padding(
@@ -8468,8 +8469,8 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
     }
 
     Widget buildCoreLogsSection() {
-      final curLv = _FB.watchCoreLogLevel(ref),
-          rawLogs = _FB.watchCoreLogsFull(ref),
+      final curLv = _FB.watchCoreLogLevel(tRef),
+          rawLogs = _FB.watchCoreLogsFull(tRef),
           q = _logQ.trim().toLowerCase();
       final logs = q.isEmpty
           ? rawLogs
