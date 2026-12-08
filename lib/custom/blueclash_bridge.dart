@@ -32,6 +32,9 @@ import 'package:image_picker/image_picker.dart';
 
 import 'blue_skin.dart';
 import 'blue_skin_assets.dart';
+import 'blue_split_tunnel.dart';
+
+export 'blue_split_tunnel.dart';
 
 enum FallbackMode { proxy, overseas, direct }
 
@@ -5008,6 +5011,8 @@ class BlueClashBridge {
     FallbackMode.overseas => FallbackMode.proxy,
     FallbackMode.proxy => FallbackMode.direct,
   };
+  static SplitTunnelConfig splitTunnel = const SplitTunnelConfig();
+  static int splitTunnelRev = 0;
   static bool autoFo = true;
   static bool lkReg = true;
   static bool autoHeal = true;
@@ -5224,6 +5229,10 @@ class BlueClashBridge {
         if (m is Map) {
           simpleTakeover = true;
           fallbackMode = parseFallbackMode(m['fbMode'], m['fbDir']);
+          if (m.containsKey('splitTunnel')) {
+            splitTunnel = SplitTunnelConfig.fromJson(m['splitTunnel']);
+            splitTunnelRev++;
+          }
           v129DefaultsApplied = m['v129DefaultsApplied'] == true;
           firstSubWizardDone = m['firstSubWizardDone'] == true;
           final savedBg = m['uiCustomBgPath'] is String
@@ -5844,6 +5853,7 @@ class BlueClashBridge {
           'uiCustomBgPath': BlueSkinController.instance.customBgPath,
           'uiCustomBgOpacity': BlueSkinController.instance.customBgOpacity,
           'uiCustomBgBlur': BlueSkinController.instance.customBgBlur,
+          'splitTunnel': splitTunnel.toJson(),
           'wakeupEnabled': wakeupEnabled,
           'wakeupActionMode': wakeupActionMode,
           'wakeupAutoStop': wakeupAutoStop,
@@ -6122,6 +6132,14 @@ class BlueClashBridge {
     ]) {
       ad('IP-CIDR,$lan,DIRECT,no-resolve');
     }
+    if (splitTunnel.enabled) {
+      for (final r in splitTunnel.directCidrRules()) {
+        ad(r);
+      }
+      for (final r in splitTunnel.directDomainRules()) {
+        ad(r);
+      }
+    }
     for (final selfProc in const <String>[
       'BlueClash.exe',
       'BlueClash',
@@ -6283,12 +6301,21 @@ class BlueClashBridge {
       }
     }
     if (fallbackMode == FallbackMode.overseas) {
-      ad('GEOSITE,private,DIRECT');
-      ad('GEOSITE,cn,DIRECT');
-      ad('GEOSITE,geolocation-!cn,$hubGroup');
-      ad('GEOIP,lan,DIRECT,no-resolve');
-      ad('GEOIP,CN,DIRECT');
-      ad('MATCH,$hubGroup');
+      if (splitTunnel.enabled) {
+        ad('GEOSITE,private,DIRECT');
+        ad('GEOIP,private,DIRECT,no-resolve');
+        ad('GEOSITE,geolocation-!cn,$hubGroup');
+        ad('GEOSITE,cn,DIRECT');
+        ad('GEOIP,CN,DIRECT,no-resolve');
+        ad('MATCH,$hubGroup');
+      } else {
+        ad('GEOSITE,private,DIRECT');
+        ad('GEOSITE,cn,DIRECT');
+        ad('GEOSITE,geolocation-!cn,$hubGroup');
+        ad('GEOIP,lan,DIRECT,no-resolve');
+        ad('GEOIP,CN,DIRECT');
+        ad('MATCH,$hubGroup');
+      }
     } else if (fallbackMode == FallbackMode.direct) {
       ad('DOMAIN,github.com,$hubGroup');
       ad('DOMAIN,api.github.com,$hubGroup');
@@ -6427,28 +6454,37 @@ class BlueClashBridge {
     final cfg = Map<String, dynamic>.from(rawConfig)
       ..remove('rule-providers')
       ..remove('sub-rules');
-    if (cfg['tun'] is Map) {
+    if (splitTunnel.enabled) {
+      cfg['tun'] = splitTunnel.buildTunPatch(
+        cfg['tun'] is Map ? Map<String, dynamic>.from(cfg['tun'] as Map) : null,
+      );
+      cfg['dns'] = splitTunnel.buildDnsConfig(
+        cfg['dns'] is Map ? Map<String, dynamic>.from(cfg['dns'] as Map) : null,
+      );
+    } else if (cfg['tun'] is Map) {
       cfg['tun'] = Map<String, dynamic>.from(cfg['tun'] as Map)
         ..remove('route-address-set')
         ..remove('route-exclude-address-set');
     }
     cfg['find-process-mode'] = 'always';
-    cfg['sniffer'] = <String, dynamic>{
-      'enable': true,
-      'override-destination': false,
-      'sniff': <String, dynamic>{
-        'TLS': <String, dynamic>{
-          'ports': <int>[443, 8443],
-        },
-        'HTTP': <String, dynamic>{
-          'ports': <int>[80, 8080, 8088],
-          'override-destination': true,
-        },
-        'QUIC': <String, dynamic>{
-          'ports': <int>[443, 8443],
-        },
-      },
-    };
+    cfg['sniffer'] = splitTunnel.enabled
+        ? splitTunnel.buildSnifferConfig()
+        : <String, dynamic>{
+            'enable': true,
+            'override-destination': false,
+            'sniff': <String, dynamic>{
+              'TLS': <String, dynamic>{
+                'ports': <int>[443, 8443],
+              },
+              'HTTP': <String, dynamic>{
+                'ports': <int>[80, 8080, 8088],
+                'override-destination': true,
+              },
+              'QUIC': <String, dynamic>{
+                'ports': <int>[443, 8443],
+              },
+            },
+          };
     List<String> dedup(Iterable<String> xs) {
       final seen = <String>{};
       return <String>[
@@ -6873,33 +6909,93 @@ class BlueClashBridge {
         .update((s) => s.copyWith.tun(enable: enable));
   }
 
-  static void _syncAndroidVpnAccessIfStopped(Ref ref, bool simple) {
-    if (!Platform.isAndroid || isRunning(ref)) return;
+  static List<String> androidAiWhitelistPackages() {
+    final seen = <String>{};
+    void addPkg(String raw) {
+      final s = raw.trim();
+      if (s.isNotEmpty && !s.contains(',')) seen.add(s);
+    }
+
+    for (final v in vendors) {
+      if (!v.enabled) continue;
+      for (final pkg in v.pkgs) {
+        addPkg(pkg);
+      }
+      for (final ca in v.customApps) {
+        addPkg(ca.pkg);
+      }
+    }
+    for (final b in browserEnvs) {
+      if (!b.enabled) continue;
+      for (final pkg in b.pkgs) {
+        addPkg(pkg);
+      }
+    }
+    for (final w in appRules) {
+      if (w.exit != 'DIRECT') addPkg(w.pkg);
+    }
+    return seen.toList();
+  }
+
+  static bool _sameStringList(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static void _syncAndroidVpnAccess(
+    Ref ref,
+    bool simple, {
+    bool allowWhenRunning = false,
+  }) {
+    if (!Platform.isAndroid) return;
+    if (!allowWhenRunning && isRunning(ref)) return;
     final cur = ref.read(vpnSettingProvider);
     if (simple) {
-      final pkgs = <String>[
+      final directPkgs = <String>[
         for (final w in directRules)
           if (w.pkg.isNotEmpty) w.pkg,
       ];
-      final wantEnable = pkgs.isNotEmpty;
-      final sameList =
-          cur.accessControlProps.rejectList.length == pkgs.length &&
-          cur.accessControlProps.rejectList.toSet().containsAll(pkgs);
+      final aiOnly =
+          splitTunnel.enabled &&
+          splitTunnel.androidAppMode == SplitTunnelAndroidAppMode.aiOnly;
+      final acceptPkgs = aiOnly
+          ? androidAiWhitelistPackages()
+          : cur.accessControlProps.acceptList;
+      final wantMode = aiOnly
+          ? AccessControlMode.acceptSelected
+          : AccessControlMode.rejectSelected;
+      final wantEnable = aiOnly ? acceptPkgs.isNotEmpty : directPkgs.isNotEmpty;
+      final wantIpv6 = splitTunnel.enabled ? false : cur.ipv6;
+      final sameReject = _sameStringList(
+        cur.accessControlProps.rejectList,
+        directPkgs,
+      );
+      final sameAccept = _sameStringList(
+        cur.accessControlProps.acceptList,
+        acceptPkgs,
+      );
       if (!cur.enable ||
           !cur.allowBypass ||
+          cur.ipv6 != wantIpv6 ||
           cur.accessControlProps.enable != wantEnable ||
-          cur.accessControlProps.mode != AccessControlMode.rejectSelected ||
-          !sameList) {
+          cur.accessControlProps.mode != wantMode ||
+          !sameReject ||
+          !sameAccept) {
         ref
             .read(vpnSettingProvider.notifier)
             .update(
               (s) => s.copyWith(
                 enable: true,
                 allowBypass: true,
+                ipv6: wantIpv6,
                 accessControlProps: s.accessControlProps.copyWith(
                   enable: wantEnable,
-                  mode: AccessControlMode.rejectSelected,
-                  rejectList: pkgs,
+                  mode: wantMode,
+                  acceptList: acceptPkgs,
+                  rejectList: directPkgs,
                 ),
               ),
             );
@@ -6913,6 +7009,133 @@ class BlueClashBridge {
             ),
           );
     }
+  }
+
+  static void syncSplitTunnelToProviders(
+    Ref ref, {
+    bool onEnableTransition = false,
+    bool onDisableTransition = false,
+    bool allowRunningAndroidUpdate = false,
+  }) {
+    final cfg = splitTunnel;
+    try {
+      final curTun = ref.read(patchClashConfigProvider).tun;
+      if (cfg.enabled) {
+        final wantStack = cfg.resolvedTunStack;
+        final wantMtu = cfg.tunMtu;
+        final wantExcl = cfg.allExcludedCidrs;
+        final wantEnable = !Platform.isAndroid && onEnableTransition
+            ? true
+            : curTun.enable;
+        if (curTun.enable != wantEnable ||
+            curTun.stack != wantStack ||
+            curTun.mtu != wantMtu ||
+            !_sameStringList(curTun.routeExcludeAddress, wantExcl)) {
+          ref
+              .read(patchClashConfigProvider.notifier)
+              .update(
+                (s) => s.copyWith.tun(
+                  enable: wantEnable,
+                  stack: wantStack,
+                  mtu: wantMtu,
+                  routeExcludeAddress: wantExcl,
+                ),
+              );
+        }
+      } else if (onDisableTransition) {
+        if (curTun.routeExcludeAddress.isNotEmpty ||
+            curTun.mtu != defaultTunMtu ||
+            curTun.stack != TunStack.mips) {
+          ref
+              .read(patchClashConfigProvider.notifier)
+              .update(
+                (s) => s.copyWith.tun(
+                  stack: TunStack.mips,
+                  mtu: defaultTunMtu,
+                  routeExcludeAddress: const <String>[],
+                ),
+              );
+        }
+      }
+    } catch (_) {}
+
+    try {
+      final curNet = ref.read(networkSettingProvider);
+      if (cfg.enabled) {
+        final wantBypass = <String>{
+          ...defaultBypassDomain,
+          ...cfg.bypassDomainEntries(),
+        }.toList();
+        final wantSysPx =
+            !Platform.isAndroid &&
+                onEnableTransition &&
+                cfg.autoDisableSystemProxy
+            ? false
+            : curNet.systemProxy;
+        if (curNet.systemProxy != wantSysPx ||
+            !curNet.bypassPrivateRoute ||
+            !_sameStringList(curNet.bypassDomain, wantBypass)) {
+          ref
+              .read(networkSettingProvider.notifier)
+              .update(
+                (s) => s.copyWith(
+                  systemProxy: wantSysPx,
+                  bypassPrivateRoute: true,
+                  bypassDomain: wantBypass,
+                ),
+              );
+        }
+      } else if (onDisableTransition) {
+        final baseBypass = List<String>.from(defaultBypassDomain);
+        if (!_sameStringList(curNet.bypassDomain, baseBypass)) {
+          ref
+              .read(networkSettingProvider.notifier)
+              .update((s) => s.copyWith(bypassDomain: baseBypass));
+        }
+      }
+    } catch (_) {}
+
+    if (Platform.isAndroid) {
+      try {
+        _syncAndroidVpnAccess(
+          ref,
+          true,
+          allowWhenRunning: allowRunningAndroidUpdate,
+        );
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> applySplitTunnelConfig(
+    Ref ref,
+    SplitTunnelConfig next, {
+    bool onEnableTransition = false,
+    bool onDisableTransition = false,
+    VoidCallback? onStatusChanged,
+  }) async {
+    splitTunnel = next;
+    splitTunnelRev++;
+    syncSplitTunnelToProviders(
+      ref,
+      onEnableTransition: onEnableTransition,
+      onDisableTransition: onDisableTransition,
+      allowRunningAndroidUpdate: true,
+    );
+    await requestApplyProfile(ref, onStatusChanged: onStatusChanged);
+  }
+
+  static bool watchAndroidVpnNeedsRestart(WidgetRef ref) {
+    if (!Platform.isAndroid) return false;
+    final next = ref.watch(
+      vpnOptionsProvider.select((s) => s.value?.effective),
+    );
+    final running = ref.watch(runningVpnOptionsProvider)?.effective;
+    return next != null && running != null && running != next;
+  }
+
+  static Future<void> restartAndroidVpn(Ref ref) async {
+    if (!Platform.isAndroid) return;
+    await ref.read(setupActionProvider.notifier).restartVpn();
   }
 
   static void _ensureRuleAndProcessMode(Ref ref) {
@@ -6997,7 +7220,7 @@ class BlueClashBridge {
           await syncProfileNodesFromDisk(ref, force: true);
           if (simpleTakeover) {
             _ensureRuleAndProcessMode(ref);
-            _syncAndroidVpnAccessIfStopped(ref, true);
+            syncSplitTunnelToProviders(ref);
             syncSelectedMapToProfile(ref);
           }
           try {
@@ -7036,20 +7259,23 @@ class BlueClashBridge {
   }) async {
     simpleTakeover = true;
     _ensureRuleAndProcessMode(ref);
-    _syncAndroidVpnAccessIfStopped(ref, true);
+    syncSplitTunnelToProviders(ref);
     await requestApplyProfile(ref, onStatusChanged: onStatusChanged);
   }
 
   static Future<void> setRunning(Ref ref, bool enable) async {
     if (enable && simpleTakeover) {
       _ensureRuleAndProcessMode(ref);
-      if (Platform.isAndroid) {
-        _syncAndroidVpnAccessIfStopped(ref, true);
-      } else {
+      syncSplitTunnelToProviders(ref);
+      if (!Platform.isAndroid) {
         final sysPx = ref.read(networkSettingProvider).systemProxy;
         final tunOn = ref.read(patchClashConfigProvider).tun.enable;
         if (!sysPx && !tunOn) {
-          setSystemProxy(ref, true);
+          if (splitTunnel.enabled) {
+            setTunEnabled(ref, true);
+          } else {
+            setSystemProxy(ref, true);
+          }
         }
       }
       syncSelectedMapToProfile(ref);
@@ -8052,7 +8278,10 @@ class BlueClashBridge {
         }
       } catch (_) {}
     }
-    if (v129DefaultsApplied) return;
+    if (v129DefaultsApplied) {
+      if (splitTunnel.enabled) syncSplitTunnelToProviders(ref);
+      return;
+    }
     v129DefaultsApplied = true;
     fbDir = true;
     if (Platform.isAndroid) {
@@ -8437,6 +8666,7 @@ class BlueClashBridge {
     'simpleTakeover',
     'fbDir',
     'fbMode',
+    'splitTunnel',
     'v129DefaultsApplied',
     'firstSubWizardDone',
     'wakeupEnabled',
@@ -8891,6 +9121,12 @@ class BlueClashBridge {
       _loadCompleter = null;
       _lastDiskSig = '';
       await ensureLoaded();
+      syncSplitTunnelToProviders(
+        ref,
+        onEnableTransition: splitTunnel.enabled,
+        onDisableTransition: !splitTunnel.enabled,
+        allowRunningAndroidUpdate: true,
+      );
       await syncBlacklistKernelFile();
       if (doc['subs'] is List) {
         final existingUrls = <String>{

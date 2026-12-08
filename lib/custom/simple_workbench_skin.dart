@@ -4003,4 +4003,987 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
       ),
     );
   }
+
+  Future<void> _applySplitTunnel(
+    SplitTunnelConfig next, {
+    bool onEnableTransition = false,
+    bool onDisableTransition = false,
+    String? toast,
+    String toastKind = 'success',
+  }) async {
+    _upd(() => _stErr = '');
+    await _FB.applySplitTunnelConfig(
+      _gRef,
+      next,
+      onEnableTransition: onEnableTransition,
+      onDisableTransition: onDisableTransition,
+    );
+    if (!mounted) return;
+    _upd(() {});
+    if (toast != null && toast.isNotEmpty) {
+      _showBottomToast(toast, toastKind);
+    }
+  }
+
+  Future<void> _pasteSplitTunnelFromClipboard() async {
+    unawaited(HapticFeedback.selectionClick());
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final txt = data?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (txt.isEmpty) {
+      _upd(() => _stErr = '剪贴板为空，请先复制 YAML 配置');
+      return;
+    }
+    _stYamlCtrl.text = txt;
+    _upd(() => _stErr = '');
+  }
+
+  Future<void> _importSplitTunnelYaml() async {
+    unawaited(HapticFeedback.selectionClick());
+    final prevEnabled = _FB.splitTunnel.enabled;
+    final res = SplitTunnelConfig.parseFromYaml(
+      _stYamlCtrl.text,
+      base: _FB.splitTunnel,
+    );
+    if (!res.ok) {
+      _upd(() => _stErr = res.msg);
+      return;
+    }
+    _stYamlCtrl.clear();
+    _upd(() {
+      _stErr = '';
+      _stYamlOpen = false;
+      _stExpanded = true;
+      _stSuggestOverseas =
+          res.suggestsOverseas && _FB.fallbackMode != FallbackMode.overseas;
+    });
+    await _applySplitTunnel(
+      res.config,
+      onEnableTransition: !prevEnabled,
+      toast: res.msg,
+    );
+  }
+
+  Future<void> _addSplitTunnelCidrs() async {
+    final tokens = _stCidrCtrl.text.split(RegExp(r'[\s,;，；\n]+'));
+    final added = <String>[];
+    final bad = <String>[];
+    for (final t in tokens) {
+      if (t.trim().isEmpty) continue;
+      final norm = SplitTunnelConfig.normalizeCidr(t);
+      if (norm != null) {
+        added.add(norm);
+      } else {
+        bad.add(t.trim());
+      }
+    }
+    if (added.isEmpty) {
+      _upd(
+        () => _stErr = bad.isEmpty
+            ? '请输入 CIDR 网段（如 9.0.0.0/8）'
+            : '网段格式无效：${bad.first}',
+      );
+      return;
+    }
+    _stCidrCtrl.clear();
+    final cur = _FB.splitTunnel;
+    final next = cur.copyWith(
+      excludeCidrs: <String>[...cur.excludeCidrs, ...added],
+    );
+    await _applySplitTunnel(
+      next,
+      toast: bad.isEmpty
+          ? '已添加 ${added.length} 个排除网段'
+          : '已添加 ${added.length} 个网段（忽略无效项：${bad.first}）',
+    );
+  }
+
+  Future<void> _addSplitTunnelDomains() async {
+    final tokens = _stDomainCtrl.text.split(RegExp(r'[\s,;，；\n]+'));
+    final added = <String>[];
+    final bad = <String>[];
+    for (final t in tokens) {
+      if (t.trim().isEmpty) continue;
+      final norm = SplitTunnelConfig.normalizeDomain(t);
+      if (norm != null) {
+        added.add(norm);
+      } else {
+        bad.add(t.trim());
+      }
+    }
+    if (added.isEmpty) {
+      _upd(
+        () => _stErr = bad.isEmpty
+            ? '请输入域名后缀（如 internal.example.com）'
+            : '域名格式无效：${bad.first}',
+      );
+      return;
+    }
+    _stDomainCtrl.clear();
+    final cur = _FB.splitTunnel;
+    final next = cur.copyWith(
+      directDomains: <String>[...cur.directDomains, ...added],
+    );
+    await _applySplitTunnel(
+      next,
+      toast: bad.isEmpty
+          ? '已添加 ${added.length} 条内网直连域名'
+          : '已添加 ${added.length} 条域名（忽略无效项：${bad.first}）',
+    );
+  }
+
+  Future<void> _addSplitTunnelDns() async {
+    final tokens = _stDnsCtrl.text.split(RegExp(r'[\s,;，；\n]+'));
+    final added = <String>[];
+    final bad = <String>[];
+    for (final t in tokens) {
+      if (t.trim().isEmpty) continue;
+      final norm = SplitTunnelConfig.normalizeDnsServer(t);
+      if (norm != null) {
+        added.add(norm);
+      } else {
+        bad.add(t.trim());
+      }
+    }
+    if (added.isEmpty) {
+      _upd(
+        () => _stErr = bad.isEmpty
+            ? '请输入内网 DNS IP 或地址（如 10.0.0.53）'
+            : 'DNS 格式无效：${bad.first}',
+      );
+      return;
+    }
+    _stDnsCtrl.clear();
+    final cur = _FB.splitTunnel;
+    final next = cur.copyWith(
+      intranetDns: <String>[...cur.intranetDns, ...added],
+    );
+    await _applySplitTunnel(
+      next,
+      toast: bad.isEmpty
+          ? '已添加 ${added.length} 个内网 DNS'
+          : '已添加 ${added.length} 个 DNS（忽略无效项：${bad.first}）',
+    );
+  }
+
+  Future<void> _copySplitTunnelYaml() async {
+    unawaited(HapticFeedback.selectionClick());
+    await Clipboard.setData(
+      ClipboardData(text: _FB.splitTunnel.exportYamlSnippet()),
+    );
+    if (!mounted) return;
+    _showBottomToast('已复制当前隧道分离 YAML 摘要', 'success');
+  }
+
+  Future<void> _resetSplitTunnel() async {
+    unawaited(HapticFeedback.selectionClick());
+    final wasOn = _FB.splitTunnel.enabled;
+    _upd(() {
+      _stSuggestOverseas = false;
+      _stErr = '';
+    });
+    await _applySplitTunnel(
+      const SplitTunnelConfig(),
+      onDisableTransition: wasOn,
+      toast: '已恢复隧道分离默认配置',
+      toastKind: 'info',
+    );
+  }
+
+  Widget _splitTagChip(
+    BuildContext c, {
+    required String label,
+    required Color tone,
+    VoidCallback? onRemove,
+  }) => DecoratedBox(
+    decoration: _rBox(
+      tone.withValues(alpha: _isDk(c) ? 0.18 : 0.10),
+      9,
+      border: tone.withValues(alpha: 0.35),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 5,
+        children: <Widget>[
+          Text(label, style: _sC2(c).copyWith(color: tone)),
+          if (onRemove != null)
+            GestureDetector(
+              behavior: _hOp,
+              onTap: onRemove,
+              child: GlyphIcon(AppGlyphs.close, size: 11.5, color: _cR),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _splitMiniInputRow(
+    BuildContext c, {
+    required TextEditingController ctrl,
+    required FocusNode focus,
+    required String hint,
+    required VoidCallback onAdd,
+  }) => Row(
+    spacing: 8,
+    children: <Widget>[
+      Expanded(
+        child: DecoratedBox(
+          decoration: _rBox(
+            _skBg(c, SurfaceLevel.inset),
+            12,
+            border: _skLine(SkinRole.input),
+            role: SkinRole.input,
+          ),
+          child: SizedBox(
+            height: 36,
+            child: Center(
+              child: Padding(
+                padding: _ehv(10, 0),
+                child: TextField(
+                  key: ValueKey<Object>(ctrl),
+                  controller: ctrl,
+                  focusNode: focus,
+                  autocorrect: false,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => onAdd(),
+                  cursorColor: _cB,
+                  style: _sC2(c, b: false).copyWith(color: _fg(c)),
+                  decoration: InputDecoration.collapsed(
+                    border: const NoInputBorder(),
+                    hintText: hint,
+                    hintStyle: _sC2(c, b: false).copyWith(color: _mu(c)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      _pBtn(
+        c,
+        '添加',
+        onAdd,
+        glyph: AppGlyphs.add,
+        active: true,
+        activeColor: _cB,
+        height: 36,
+        padding: _ehv(11, 0),
+      ),
+    ],
+  );
+
+  Widget _splitTunnelCard(BuildContext c, WidgetRef tRef, bool run) {
+    final st = _FB.splitTunnel;
+    final dk = _isDk(c);
+    final vpnNeedsRestart = _FB.watchAndroidVpnNeedsRestart(tRef);
+    final extraCidrs = st.extraCustomCidrs;
+    final aiPkgCount = _FB.androidAiWhitelistPackages().length;
+    final aiOnly = st.androidAppMode == SplitTunnelAndroidAppMode.aiOnly;
+
+    Widget optionPill({
+      required String label,
+      required bool active,
+      required VoidCallback onTap,
+      Color? tone,
+    }) {
+      final col = tone ?? _cB;
+      return ElasticPress(
+        child: GestureDetector(
+          behavior: _hOp,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: DecoratedBox(
+            decoration: _rBox(
+              active ? col.withValues(alpha: dk ? 0.24 : 0.14) : _blockBg(c),
+              10,
+              border: active
+                  ? col.withValues(alpha: 0.55)
+                  : _skLine(SkinRole.block),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Text(
+                label,
+                style: _sC2(c).copyWith(color: active ? col : _fg(c)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return DecoratedBox(
+      decoration: _cardDeco(c),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 11,
+          children: <Widget>[
+            Row(
+              mainAxisAlignment: _mSB,
+              spacing: 8,
+              children: <Widget>[
+                Flexible(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 7,
+                    children: <Widget>[
+                      GlyphIcon(
+                        AppGlyphs.split,
+                        size: 17,
+                        color: st.enabled ? _cP : _cB,
+                      ),
+                      Flexible(
+                        child: Text(
+                          '隧道分离（企业 / 内网兼容）',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _sSb(c),
+                        ),
+                      ),
+                      _badge(
+                        c,
+                        st.enabled ? '已启用' : '未开启',
+                        st.enabled ? _cP : _cN,
+                        dot: st.enabled,
+                      ),
+                    ],
+                  ),
+                ),
+                _sw(st.enabled, _cP, () {
+                  HapticFeedback.selectionClick();
+                  final nextOn = !st.enabled;
+                  if (nextOn && !_stExpanded && !st.hasCustomData) {
+                    _stExpanded = true;
+                  }
+                  unawaited(
+                    _applySplitTunnel(
+                      st.copyWith(enabled: nextOn),
+                      onEnableTransition: nextOn,
+                      onDisableTransition: !nextOn,
+                      toast: nextOn
+                          ? (Platform.isAndroid && run
+                                ? '已启用隧道分离，请点击「重启 VPN」使新路由生效'
+                                : '已启用隧道分离（${st.summaryText()}）')
+                          : '已关闭隧道分离',
+                      toastKind: nextOn ? 'success' : 'info',
+                    ),
+                  );
+                }),
+              ],
+            ),
+            _txt(
+              c,
+              st.enabled
+                  ? st.summaryText()
+                  : '桌面与 Android 双端同源：排除内网 CIDR 路由、置顶内网直连域、启用 redir-host DNS 与嗅探，同时保留 AI 独立国家出口。',
+              cap: true,
+            ),
+            if (Platform.isAndroid && run && vpnNeedsRestart)
+              DecoratedBox(
+                decoration: _rBox(
+                  _cW.withValues(alpha: dk ? 0.18 : 0.10),
+                  13,
+                  border: _cW.withValues(alpha: 0.45),
+                ),
+                child: Padding(
+                  padding: _ehv(11, 8),
+                  child: Row(
+                    spacing: 8,
+                    children: <Widget>[
+                      GlyphIcon(AppGlyphs.warning, size: 15, color: _cW),
+                      Expanded(
+                        child: Text(
+                          'VPN 路由或分应用模式已修改，重启 VPN 后生效',
+                          style: _sC2(c).copyWith(color: _cW),
+                        ),
+                      ),
+                      _pBtn(
+                        c,
+                        '重启 VPN',
+                        () async {
+                          await _FB.restartAndroidVpn(_gRef);
+                          if (mounted) {
+                            _showBottomToast('VPN 已重启并应用最新隧道分离路由', 'success');
+                          }
+                        },
+                        active: true,
+                        activeColor: _cW,
+                        height: 30,
+                        padding: _ehv(10, 0),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                _assetActionChip(
+                  c,
+                  icon: AppGlyphs.paste,
+                  label: _stYamlOpen ? '收起 YAML 导入' : '粘贴 YAML 一键导入',
+                  onTap: () => _upd(() {
+                    _stYamlOpen = !_stYamlOpen;
+                    _stErr = '';
+                  }),
+                ),
+                _assetActionChip(
+                  c,
+                  icon: _stExpanded
+                      ? AppGlyphs.chevronUp
+                      : AppGlyphs.chevronDown,
+                  label: _stExpanded
+                      ? '收起配置明细'
+                      : '配置明细（${extraCidrs.length}自定义段 · ${st.directDomains.length}域 · ${st.intranetDns.length}DNS）',
+                  onTap: () => _upd(() => _stExpanded = !_stExpanded),
+                  tone: st.enabled ? _cP : _mu(c),
+                ),
+                if (st.hasCustomData)
+                  _assetActionChip(
+                    c,
+                    icon: AppGlyphs.copy,
+                    label: '复制 YAML',
+                    onTap: () => unawaited(_copySplitTunnelYaml()),
+                    tone: _mu(c),
+                  ),
+                if (st.hasCustomData || st.enabled)
+                  _assetActionChip(
+                    c,
+                    icon: AppGlyphs.reset,
+                    label: '恢复默认',
+                    onTap: () => unawaited(_resetSplitTunnel()),
+                    tone: _cR,
+                  ),
+              ],
+            ),
+            if (_stSuggestOverseas && _FB.fallbackMode != FallbackMode.overseas)
+              DecoratedBox(
+                decoration: _rBox(
+                  _cB.withValues(alpha: dk ? 0.16 : 0.08),
+                  13,
+                  border: _cB.withValues(alpha: 0.35),
+                ),
+                child: Padding(
+                  padding: _ehv(11, 9),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: <Widget>[
+                      Text(
+                        '导入的规则含「海外走代理、国内与内网直连」，是否同步把默认出口切换为「海外代理」？（保持「默认直连」则仅代理 AI 应用）',
+                        style: _sC2(c, b: false).copyWith(color: _fg(c)),
+                      ),
+                      Row(
+                        spacing: 8,
+                        children: <Widget>[
+                          _pBtn(
+                            c,
+                            '切为海外代理',
+                            () {
+                              _upd(() => _stSuggestOverseas = false);
+                              unawaited(
+                                ref
+                                    .read(guardianProvider.notifier)
+                                    .setFbMode(FallbackMode.overseas),
+                              );
+                              _showBottomToast('默认出口已切为「海外代理」', 'success');
+                            },
+                            active: true,
+                            activeColor: _cB,
+                            height: 30,
+                            padding: _ehv(10, 0),
+                          ),
+                          _pBtn(
+                            c,
+                            '保持现状',
+                            () => _upd(() => _stSuggestOverseas = false),
+                            height: 30,
+                            padding: _ehv(10, 0),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_stErr.isNotEmpty)
+              DecoratedBox(
+                decoration: _rBox(
+                  _cR.withValues(alpha: dk ? 0.18 : 0.09),
+                  12,
+                  border: _cR.withValues(alpha: 0.38),
+                ),
+                child: Padding(
+                  padding: _ehv(11, 8),
+                  child: Text(
+                    _stErr,
+                    style: _sC2(c, b: false).copyWith(color: _cR),
+                  ),
+                ),
+              ),
+            if (_stYamlOpen)
+              DecoratedBox(
+                decoration: _blockDeco(c, r: 15),
+                child: Padding(
+                  padding: const EdgeInsets.all(11),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 9,
+                    children: <Widget>[
+                      Text(
+                        '粘贴公司/自定义 Clash YAML（支持多行或单行复制，自动提取 tun 排除网段、内网 DNS 与直连域名）',
+                        style: _sC2(c, b: false).copyWith(color: _mu(c)),
+                      ),
+                      DecoratedBox(
+                        decoration: _rBox(
+                          _skBg(c, SurfaceLevel.inset),
+                          12,
+                          border: _skLine(SkinRole.input),
+                          role: SkinRole.input,
+                        ),
+                        child: Padding(
+                          padding: _ehv(10, 9),
+                          child: TextField(
+                            key: ValueKey<Object>(_stYamlCtrl),
+                            controller: _stYamlCtrl,
+                            focusNode: _stYamlFocus,
+                            minLines: 4,
+                            maxLines: 8,
+                            autocorrect: false,
+                            cursorColor: _cB,
+                            style: _sC2(c, b: false).copyWith(color: _fg(c)),
+                            decoration: InputDecoration.collapsed(
+                              border: const NoInputBorder(),
+                              hintText:
+                                  'tun:\n  stack: "mixed"\n  mtu: 1500\n  route-exclude-address:\n    - "9.0.0.0/8"\ndns:\n  nameserver:\n    - "10.x.x.x"\nrules:\n  - DOMAIN-SUFFIX,internal.example.com,DIRECT',
+                              hintStyle: _sC2(
+                                c,
+                                b: false,
+                              ).copyWith(color: _mu(c)),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: <Widget>[
+                          _pBtn(
+                            c,
+                            '从剪贴板粘贴',
+                            () => unawaited(_pasteSplitTunnelFromClipboard()),
+                            glyph: AppGlyphs.paste,
+                            height: 34,
+                            padding: _ehv(11, 0),
+                          ),
+                          _pBtn(
+                            c,
+                            '识别并启用',
+                            () => unawaited(_importSplitTunnelYaml()),
+                            glyph: AppGlyphs.check,
+                            solid: true,
+                            activeColor: _cB,
+                            height: 34,
+                            padding: _ehv(13, 0),
+                          ),
+                          _pBtn(
+                            c,
+                            '取消',
+                            () => _upd(() {
+                              _stYamlOpen = false;
+                              _stErr = '';
+                            }),
+                            height: 34,
+                            padding: _ehv(11, 0),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_stExpanded) ...<Widget>[
+              DecoratedBox(
+                decoration: _blockDeco(c, r: 15),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 9,
+                    children: <Widget>[
+                      Row(
+                        mainAxisAlignment: _mSB,
+                        children: <Widget>[
+                          Text('排除路由网段（L3 网卡直出）', style: _sC1(c)),
+                          _badge(c, '共 ${st.allExcludedCidrs.length} 段', _cB),
+                        ],
+                      ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: <Widget>[
+                          _splitTagChip(
+                            c,
+                            label:
+                                '内置私网 ${SplitTunnelConfig.defaultExcludeCidrs.length} 段（10/8 · 172.16/12 · 192.168/16 等）',
+                            tone: _mu(c),
+                          ),
+                          for (final cidr in extraCidrs)
+                            _splitTagChip(
+                              c,
+                              label: cidr,
+                              tone: _cB,
+                              onRemove: () => unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(
+                                    excludeCidrs: <String>[
+                                      for (final x in st.excludeCidrs)
+                                        if (x != cidr) x,
+                                    ],
+                                  ),
+                                  toast: '已移除排除网段 $cidr',
+                                  toastKind: 'info',
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      _splitMiniInputRow(
+                        c,
+                        ctrl: _stCidrCtrl,
+                        focus: _stCidrFocus,
+                        hint: '新增企业网段，如 9.0.0.0/8, 100.12.0.0/22',
+                        onAdd: () => unawaited(_addSplitTunnelCidrs()),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: _blockDeco(c, r: 15),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 9,
+                    children: <Widget>[
+                      Row(
+                        mainAxisAlignment: _mSB,
+                        children: <Widget>[
+                          Text('内网直连域名后缀（规则置顶 + 绕过代理）', style: _sC1(c)),
+                          _badge(c, '${st.directDomains.length} 条', _cP),
+                        ],
+                      ),
+                      if (st.directDomains.isEmpty)
+                        _txt(c, '尚未添加自定义直连域名，可手动输入或通过上方 YAML 导入', cap: true)
+                      else
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            for (final d in st.directDomains)
+                              _splitTagChip(
+                                c,
+                                label: d,
+                                tone: _cP,
+                                onRemove: () => unawaited(
+                                  _applySplitTunnel(
+                                    st.copyWith(
+                                      directDomains: <String>[
+                                        for (final x in st.directDomains)
+                                          if (x != d) x,
+                                      ],
+                                    ),
+                                    toast: '已移除直连域名 $d',
+                                    toastKind: 'info',
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      _splitMiniInputRow(
+                        c,
+                        ctrl: _stDomainCtrl,
+                        focus: _stDomainFocus,
+                        hint: '新增直连域名，如 oa.example.com（支持逗号分隔）',
+                        onAdd: () => unawaited(_addSplitTunnelDomains()),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: _blockDeco(c, r: 15),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 9,
+                    children: <Widget>[
+                      Row(
+                        mainAxisAlignment: _mSB,
+                        children: <Widget>[
+                          Text('内网 DNS（redir-host · 关闭 IPv6）', style: _sC1(c)),
+                          _badge(
+                            c,
+                            st.intranetDns.isEmpty
+                                ? '系统默认'
+                                : '${st.intranetDns.length} 个',
+                            _cD,
+                          ),
+                        ],
+                      ),
+                      if (st.intranetDns.isEmpty)
+                        _txt(c, '未指定内网 DNS 时使用 system:// + 公共 DNS', cap: true)
+                      else
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            for (final ns in st.intranetDns)
+                              _splitTagChip(
+                                c,
+                                label: ns,
+                                tone: _cD,
+                                onRemove: () => unawaited(
+                                  _applySplitTunnel(
+                                    st.copyWith(
+                                      intranetDns: <String>[
+                                        for (final x in st.intranetDns)
+                                          if (x != ns) x,
+                                      ],
+                                    ),
+                                    toast: '已移除内网 DNS $ns',
+                                    toastKind: 'info',
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      _splitMiniInputRow(
+                        c,
+                        ctrl: _stDnsCtrl,
+                        focus: _stDnsFocus,
+                        hint: '新增内网 DNS IP，如 10.0.0.53（支持逗号分隔）',
+                        onAdd: () => unawaited(_addSplitTunnelDns()),
+                      ),
+                      Row(
+                        spacing: 10,
+                        children: <Widget>[
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: _caS,
+                              spacing: 2,
+                              children: <Widget>[
+                                Text('离网防断网兜底（推荐）', style: _sC1(c)),
+                                Text(
+                                  st.dnsFallback
+                                      ? '内网域名优先内网 DNS；切 5G 或回家 Wi-Fi 自动回落 system:// 与公共 DNS'
+                                      : '严格仅用内网 DNS（离开公司内网前请关闭隧道分离）',
+                                  style: _sC2(
+                                    c,
+                                    b: false,
+                                  ).copyWith(color: _mu(c)),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _sw(st.dnsFallback, _cP, () {
+                            HapticFeedback.selectionClick();
+                            unawaited(
+                              _applySplitTunnel(
+                                st.copyWith(dnsFallback: !st.dnsFallback),
+                                toast: !st.dnsFallback
+                                    ? '已开启离网 DNS 兜底'
+                                    : '已切为严格纯内网 DNS 模式',
+                                toastKind: 'info',
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: _blockDeco(c, r: 15),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
+                    children: <Widget>[
+                      Text('TUN 协议栈与双端隔离策略', style: _sC1(c)),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        crossAxisAlignment: _wC,
+                        children: <Widget>[
+                          Text(
+                            '协议栈：',
+                            style: _sC2(c, b: false).copyWith(color: _mu(c)),
+                          ),
+                          for (final s in const <String>[
+                            'mixed',
+                            'system',
+                            'gvisor',
+                            'mips',
+                          ])
+                            optionPill(
+                              label: s == 'mixed' ? 'mixed (推荐)' : s,
+                              active: st.tunStack == s,
+                              onTap: () => unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(tunStack: s),
+                                  toast: 'TUN 协议栈已切为 $s',
+                                  toastKind: 'info',
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        crossAxisAlignment: _wC,
+                        children: <Widget>[
+                          Text(
+                            'MTU：',
+                            style: _sC2(c, b: false).copyWith(color: _mu(c)),
+                          ),
+                          for (final m in const <int>[1500, 1400, 9000])
+                            optionPill(
+                              label: m == 1500 ? '1500 (推荐)' : '$m',
+                              active: st.tunMtu == m,
+                              onTap: () => unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(tunMtu: m),
+                                  toast: 'TUN MTU 已设为 $m',
+                                  toastKind: 'info',
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      Row(
+                        mainAxisAlignment: _mSB,
+                        spacing: 10,
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              'strict-route（严格路由，企业内网建议保持关闭）',
+                              style: _sC2(c, b: false).copyWith(color: _fg(c)),
+                            ),
+                          ),
+                          _sw(st.strictRoute, _cB, () {
+                            HapticFeedback.selectionClick();
+                            unawaited(
+                              _applySplitTunnel(
+                                st.copyWith(strictRoute: !st.strictRoute),
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                      if (_kDesktop)
+                        Row(
+                          mainAxisAlignment: _mSB,
+                          spacing: 10,
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                '启用隧道分离时自动关闭全局系统代理（仅走 TUN，减少内网冲突）',
+                                style: _sC2(
+                                  c,
+                                  b: false,
+                                ).copyWith(color: _fg(c)),
+                              ),
+                            ),
+                            _sw(st.autoDisableSystemProxy, _cP, () {
+                              HapticFeedback.selectionClick();
+                              unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(
+                                    autoDisableSystemProxy:
+                                        !st.autoDisableSystemProxy,
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 7,
+                        children: <Widget>[
+                          Text(
+                            Platform.isAndroid
+                                ? 'Android VPN 分应用隔离模式'
+                                : 'Android VPN 分应用隔离模式（扫码同步到手机生效）',
+                            style: _sC2(c).copyWith(color: _mu(c)),
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: <Widget>[
+                              optionPill(
+                                label: '排除直连应用（配合海外代理）',
+                                active: !aiOnly,
+                                tone: _cB,
+                                onTap: () => unawaited(
+                                  _applySplitTunnel(
+                                    st.copyWith(
+                                      androidAppMode: SplitTunnelAndroidAppMode
+                                          .excludeDirect,
+                                    ),
+                                    toast: 'Android VPN 已切为「排除直连应用」模式',
+                                    toastKind: 'info',
+                                  ),
+                                ),
+                              ),
+                              optionPill(
+                                label: '仅 AI 与代理应用进 VPN（白名单 · $aiPkgCount 包）',
+                                active: aiOnly,
+                                tone: _cP,
+                                onTap: () => unawaited(
+                                  _applySplitTunnel(
+                                    st.copyWith(
+                                      androidAppMode:
+                                          SplitTunnelAndroidAppMode.aiOnly,
+                                    ),
+                                    toast:
+                                        'Android VPN 已切为「仅 AI 与代理应用进 VPN」白名单模式',
+                                    toastKind: 'success',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          _txt(
+                            c,
+                            aiOnly
+                                ? '白名单模式（ACCEPT_SELECTED）：仅已启用的 AI 客户端、专享浏览器和指定代理 App 进入 VPN 隧道，办公/网银/国内 App 彻底不进 VPN。'
+                                : '排除模式（REJECT_SELECTED）：全机走 L3 路由表减法排除全部内网 CIDR，仅把设为直连的 App 排除出 VPN。',
+                            cap: true,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

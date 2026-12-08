@@ -1959,6 +1959,12 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   String _wakeQ = '';
   final _wakeSearchCtrl = TextEditingController(),
       _wakeSearchFocus = FocusNode();
+  bool _stExpanded = false, _stYamlOpen = false, _stSuggestOverseas = false;
+  String _stErr = '';
+  final _stYamlCtrl = TextEditingController(), _stYamlFocus = FocusNode();
+  final _stCidrCtrl = TextEditingController(), _stCidrFocus = FocusNode();
+  final _stDomainCtrl = TextEditingController(), _stDomainFocus = FocusNode();
+  final _stDnsCtrl = TextEditingController(), _stDnsFocus = FocusNode();
   void _openFirstSubWizard() {
     _wizUrlCtrl.clear();
     _wizNameCtrl.clear();
@@ -2242,6 +2248,10 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
       _wizUrlCtrl,
       _wizNameCtrl,
       _wakeSearchCtrl,
+      _stYamlCtrl,
+      _stCidrCtrl,
+      _stDomainCtrl,
+      _stDnsCtrl,
     ]) {
       c.dispose();
     }
@@ -2266,6 +2276,10 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
       _wizUrlFocus,
       _wizNameFocus,
       _wakeSearchFocus,
+      _stYamlFocus,
+      _stCidrFocus,
+      _stDomainFocus,
+      _stDnsFocus,
     ]) {
       f.dispose();
     }
@@ -4057,7 +4071,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                                   final isDesktop = box.maxWidth >= 820;
                                   final isCompact = box.maxWidth < 720;
                                   final cacheSig =
-                                      '${skin.id.name}:$_skDk:${BlueSkinController.instance.hasCustomBg}:${BlueSkinController.instance.assetPackRev}:$isDesktop:$isCompact:${scrollBottom.round()}:$run:$curSubSig:$_busy:$_startStage:$_syncingAll';
+                                      '${skin.id.name}:$_skDk:${BlueSkinController.instance.hasCustomBg}:${BlueSkinController.instance.assetPackRev}:${_FB.splitTunnelRev}:$isDesktop:$isCompact:${scrollBottom.round()}:$run:$curSubSig:$_busy:$_startStage:$_syncingAll';
                                   if (cacheSig != _tabCacheSig) {
                                     _tabCacheSig = cacheSig;
                                     _tabSlots.fillRange(

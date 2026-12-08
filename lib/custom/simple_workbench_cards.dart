@@ -857,16 +857,35 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                         Text('默认出口', style: _sSb(c)),
                       ],
                     ),
-                    _badge(
-                      c,
-                      switch (st.fbMode) {
-                        FallbackMode.direct => '全局直连',
-                        FallbackMode.overseas => '海外代理 · ${st.reg}',
-                        FallbackMode.proxy =>
-                          '${st.reg} · ${_cleanRegName(st.reg)}',
-                      },
-                      isDirect ? _cN : _cB,
-                      dot: true,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: <Widget>[
+                        if (_FB.splitTunnel.enabled)
+                          GestureDetector(
+                            behavior: _hOp,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              _upd(() {
+                                _prevTab = _bTab;
+                                _bTab = 7;
+                                _setSect = 'sys';
+                              });
+                            },
+                            child: _badge(c, '隧道分离', _cP, dot: true),
+                          ),
+                        _badge(
+                          c,
+                          switch (st.fbMode) {
+                            FallbackMode.direct => '全局直连',
+                            FallbackMode.overseas => '海外代理 · ${st.reg}',
+                            FallbackMode.proxy =>
+                              '${st.reg} · ${_cleanRegName(st.reg)}',
+                          },
+                          isDirect ? _cN : _cB,
+                          dot: true,
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -8178,6 +8197,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
         );
       }
 
+      final splitTunnelCard = _splitTunnelCard(c, tRef, run);
       final updateCard = _updateSettingsCard(c, sysCfg.autoCheckUpdate);
       final aboutCard = _aboutSettingsCard(c);
       if (isDesktop && hotKeyCard != null) {
@@ -8185,6 +8205,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 14,
           children: <Widget>[
+            splitTunnelCard,
             _skinGalleryCard(c),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -8213,6 +8234,7 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: <Widget>[
+          splitTunnelCard,
           updateCard,
           _skinGalleryCard(c),
           backupCard,

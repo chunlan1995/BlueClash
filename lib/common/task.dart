@@ -255,10 +255,10 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
     'auto-detect-interface': true,
   };
   if (data.bypassPrivateRoute) {
-    tun['route-exclude-address'] = [
+    tun['route-exclude-address'] = {
       if (tun['route-exclude-address'] case final List routes) ...routes,
       ...privateRouteAddress,
-    ];
+    }.toList();
   }
   if (data.defaultTunDnsMode case final mode?
       when tun['dns-mode'] == null || tun['dns-mode'] == '') {
