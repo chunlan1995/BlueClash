@@ -4274,13 +4274,36 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
     ],
   );
 
+  Future<void> _copySplitTunnelCliCmd() async {
+    unawaited(HapticFeedback.selectionClick());
+    final port = _FB.readMixedPort(_gRef);
+    final cmd = Platform.isAndroid
+        ? '127.0.0.1:$port'
+        : _FB.splitTunnel.buildCliEnvCommand(
+            port: port,
+            isWindows: Platform.isWindows,
+          );
+    await Clipboard.setData(ClipboardData(text: cmd));
+    if (!mounted) return;
+    _showBottomToast(
+      Platform.isAndroid
+          ? '已复制本地代理地址 127.0.0.1:$port'
+          : '已复制 AI 终端/IDE 环境变量（含 NO_PROXY 内网排除）',
+      'success',
+    );
+  }
+
   Widget _splitTunnelCard(BuildContext c, WidgetRef tRef, bool run) {
     final st = _FB.splitTunnel;
     final dk = _isDk(c);
     final vpnNeedsRestart = _FB.watchAndroidVpnNeedsRestart(tRef);
     final extraCidrs = st.extraCustomCidrs;
     final aiPkgCount = _FB.androidAiWhitelistPackages().length;
+    final aiDomainCount = _FB.activeAiPacDomains().length;
+    final mixedPort = _FB.readMixedPort(_gRef);
     final aiOnly = st.androidAppMode == SplitTunnelAndroidAppMode.aiOnly;
+    final androidProxyOnly =
+        st.androidAppMode == SplitTunnelAndroidAppMode.proxyOnly;
 
     Widget optionPill({
       required String label,
@@ -4358,18 +4381,16 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                 _sw(st.enabled, _cP, () {
                   HapticFeedback.selectionClick();
                   final nextOn = !st.enabled;
-                  if (nextOn && !_stExpanded && !st.hasCustomData) {
-                    _stExpanded = true;
-                  }
+                  final nextCfg = st.copyWith(enabled: nextOn);
                   unawaited(
                     _applySplitTunnel(
-                      st.copyWith(enabled: nextOn),
+                      nextCfg,
                       onEnableTransition: nextOn,
                       onDisableTransition: !nextOn,
                       toast: nextOn
                           ? (Platform.isAndroid && run
-                                ? '已启用隧道分离，请点击「重启 VPN」使新路由生效'
-                                : '已启用隧道分离（${st.summaryText()}）')
+                                ? '已启用隧道分离，请点击「重启 VPN」切换生效'
+                                : '已启用：${nextCfg.summaryText(isAndroid: Platform.isAndroid, port: mixedPort)}')
                           : '已关闭隧道分离',
                       toastKind: nextOn ? 'success' : 'info',
                     ),
@@ -4380,9 +4401,209 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
             _txt(
               c,
               st.enabled
-                  ? st.summaryText()
-                  : '桌面与 Android 双端同源：排除内网 CIDR 路由、置顶内网直连域、启用 redir-host DNS 与嗅探，同时保留 AI 独立国家出口。',
+                  ? st.summaryText(
+                      isAndroid: Platform.isAndroid,
+                      port: mixedPort,
+                    )
+                  : '推荐「非 TUN · PAC 分流」或「纯本地端口」，不抢公司 VPN / iOA 网卡与系统 DNS，彻底避免全局断网。',
               cap: true,
+            ),
+            DecoratedBox(
+              decoration: _blockDeco(c, r: 14),
+              child: Padding(
+                padding: const EdgeInsets.all(11),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: <Widget>[
+                    Text(
+                      Platform.isAndroid ? '工作模式（Android）' : '工作模式（桌面端）',
+                      style: _sC2(c).copyWith(color: _mu(c)),
+                    ),
+                    if (!Platform.isAndroid) ...<Widget>[
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: <Widget>[
+                          optionPill(
+                            label: '非 TUN · PAC 分流 (推荐防断网)',
+                            active:
+                                st.transportMode ==
+                                SplitTunnelTransportMode.pac,
+                            tone: _cP,
+                            onTap: () => unawaited(
+                              _applySplitTunnel(
+                                st.copyWith(
+                                  transportMode: SplitTunnelTransportMode.pac,
+                                ),
+                                toast: '已切为非 TUN PAC 分流（关闭 TUN，不冲突公司 VPN）',
+                              ),
+                            ),
+                          ),
+                          optionPill(
+                            label: '非 TUN · 纯本地端口 ($mixedPort)',
+                            active:
+                                st.transportMode ==
+                                SplitTunnelTransportMode.portOnly,
+                            tone: _cB,
+                            onTap: () => unawaited(
+                              _applySplitTunnel(
+                                st.copyWith(
+                                  transportMode:
+                                      SplitTunnelTransportMode.portOnly,
+                                ),
+                                toast: '已切为纯本地端口 127.0.0.1:$mixedPort（零侵入系统网络）',
+                              ),
+                            ),
+                          ),
+                          optionPill(
+                            label: 'TUN 虚拟网卡',
+                            active:
+                                st.transportMode ==
+                                SplitTunnelTransportMode.tun,
+                            tone: _cW,
+                            onTap: () => unawaited(
+                              _applySplitTunnel(
+                                st.copyWith(
+                                  transportMode: SplitTunnelTransportMode.tun,
+                                ),
+                                onEnableTransition: st.enabled,
+                                toast: '已切为 TUN 模式（若与公司 VPN 冲突请切回非 TUN）',
+                                toastKind: 'info',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (st.transportMode ==
+                          SplitTunnelTransportMode.pac) ...<Widget>[
+                        Wrap(
+                          spacing: 7,
+                          runSpacing: 7,
+                          crossAxisAlignment: _wC,
+                          children: <Widget>[
+                            Text(
+                              'PAC 范围：',
+                              style: _sC2(c, b: false).copyWith(color: _mu(c)),
+                            ),
+                            optionPill(
+                              label: '仅 AI 域名走代理 ($aiDomainCount 域 · 最安全)',
+                              active: st.pacScope == SplitTunnelPacScope.aiOnly,
+                              tone: _cP,
+                              onTap: () => unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(
+                                    pacScope: SplitTunnelPacScope.aiOnly,
+                                  ),
+                                  toast: 'PAC 已设为仅 AI 域名走代理，其余全直连',
+                                ),
+                              ),
+                            ),
+                            optionPill(
+                              label: '排除内网后走代理（配合海外代理）',
+                              active:
+                                  st.pacScope ==
+                                  SplitTunnelPacScope.excludeIntranet,
+                              tone: _cB,
+                              onTap: () => unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(
+                                    pacScope:
+                                        SplitTunnelPacScope.excludeIntranet,
+                                  ),
+                                  toast: 'PAC 已设为内网直连、外部按规则分流',
+                                  toastKind: 'info',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        _txt(
+                          c,
+                          st.pacScope == SplitTunnelPacScope.aiOnly
+                              ? '零虚拟网卡、零 DNS 劫持：浏览器与 Cursor / Antigravity / Claude 等自动仅对 AI 域名走代理，内网与其余网站原生直连，且内置 DIRECT 兜底永不全局断网。'
+                              : '零虚拟网卡、零 DNS 劫持：内网 CIDR 与直连域名直接由系统层放行 DIRECT，外部流量交给 BlueClash 按默认出口与 AI 规则分流。',
+                          cap: true,
+                        ),
+                      ] else if (st.transportMode ==
+                          SplitTunnelTransportMode.portOnly)
+                        _txt(
+                          c,
+                          '不开 TUN 也不改系统代理，仅在本地开放 127.0.0.1:$mixedPort（HTTP + SOCKS5），可点下方一键复制 AI 终端/IDE 环境变量（自动带 NO_PROXY 内网排除）。',
+                          cap: true,
+                        )
+                      else
+                        _txt(
+                          c,
+                          '注意：若电脑同时运行公司 iOA / 零信任 / VPN，TUN 虚拟网卡会争抢默认路由导致断网；有冲突时请直接切换为「非 TUN · PAC」或「纯本地端口」。',
+                          cap: true,
+                          col: _cW,
+                        ),
+                    ] else ...<Widget>[
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: <Widget>[
+                          optionPill(
+                            label: 'VPN 仅 AI 白名单 (推荐 · $aiPkgCount 包)',
+                            active: aiOnly,
+                            tone: _cP,
+                            onTap: () => unawaited(
+                              _applySplitTunnel(
+                                st.copyWith(
+                                  androidAppMode:
+                                      SplitTunnelAndroidAppMode.aiOnly,
+                                ),
+                                toast: '已切为 VPN 仅 AI 白名单（其余 App 彻底不进 VPN）',
+                              ),
+                            ),
+                          ),
+                          optionPill(
+                            label: '非 TUN · 无 VPN 纯端口 ($mixedPort)',
+                            active: androidProxyOnly,
+                            tone: _cB,
+                            onTap: () => unawaited(
+                              _applySplitTunnel(
+                                st.copyWith(
+                                  androidAppMode:
+                                      SplitTunnelAndroidAppMode.proxyOnly,
+                                ),
+                                toast: '已切为非 VPN 纯端口模式（不占 VPN 槽位，可与公司 VPN 共存）',
+                              ),
+                            ),
+                          ),
+                          optionPill(
+                            label: 'VPN 全机路由排除',
+                            active:
+                                st.androidAppMode ==
+                                SplitTunnelAndroidAppMode.excludeDirect,
+                            tone: _cW,
+                            onTap: () => unawaited(
+                              _applySplitTunnel(
+                                st.copyWith(
+                                  androidAppMode:
+                                      SplitTunnelAndroidAppMode.excludeDirect,
+                                ),
+                                toast: '已切为 VPN 全机路由排除模式',
+                                toastKind: 'info',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      _txt(
+                        c,
+                        androidProxyOnly
+                            ? '后台以 ProxyService 运行（完全不建立 Android VPN），可与公司 VPN 并存、绝不全局断网；支持 Wi-Fi 代理或支持代理设置的 AI 客户端连接 127.0.0.1:$mixedPort。'
+                            : (aiOnly
+                                  ? '仅已启用的 AI App、专享浏览器和指定代理 App 进入 VPN 隧道，办公/网银/国内 App 完全不经过 VPN，避免全局断网。'
+                                  : '全机走 VPN 并通过 L3 路由表排除内网 CIDR；若与公司 VPN 冲突请切回「无 VPN 纯端口」。'),
+                        cap: true,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
             if (Platform.isAndroid && run && vpnNeedsRestart)
               DecoratedBox(
@@ -4399,7 +4620,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                       GlyphIcon(AppGlyphs.warning, size: 15, color: _cW),
                       Expanded(
                         child: Text(
-                          'VPN 路由或分应用模式已修改，重启 VPN 后生效',
+                          'VPN 路由或工作模式已修改，重启服务后生效',
                           style: _sC2(c).copyWith(color: _cW),
                         ),
                       ),
@@ -4409,7 +4630,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                         () async {
                           await _FB.restartAndroidVpn(_gRef);
                           if (mounted) {
-                            _showBottomToast('VPN 已重启并应用最新隧道分离路由', 'success');
+                            _showBottomToast('服务已重启并应用最新隧道分离设置', 'success');
                           }
                         },
                         active: true,
@@ -4434,6 +4655,18 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                     _stErr = '';
                   }),
                 ),
+                if ((!Platform.isAndroid &&
+                        st.transportMode != SplitTunnelTransportMode.tun) ||
+                    (Platform.isAndroid && androidProxyOnly))
+                  _assetActionChip(
+                    c,
+                    icon: AppGlyphs.code,
+                    label: Platform.isAndroid
+                        ? '复制代理地址 (127.0.0.1:$mixedPort)'
+                        : '复制 AI 终端代理命令',
+                    onTap: () => unawaited(_copySplitTunnelCliCmd()),
+                    tone: _cP,
+                  ),
                 _assetActionChip(
                   c,
                   icon: _stExpanded
@@ -4920,62 +5153,71 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                             }),
                           ],
                         ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 7,
-                        children: <Widget>[
-                          Text(
-                            Platform.isAndroid
-                                ? 'Android VPN 分应用隔离模式'
-                                : 'Android VPN 分应用隔离模式（扫码同步到手机生效）',
-                            style: _sC2(c).copyWith(color: _mu(c)),
-                          ),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: <Widget>[
-                              optionPill(
-                                label: '排除直连应用（配合海外代理）',
-                                active: !aiOnly,
-                                tone: _cB,
-                                onTap: () => unawaited(
-                                  _applySplitTunnel(
-                                    st.copyWith(
-                                      androidAppMode: SplitTunnelAndroidAppMode
-                                          .excludeDirect,
+                      if (!Platform.isAndroid)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 7,
+                          children: <Widget>[
+                            Text(
+                              'Android 端默认模式（二维码同步到手机时生效）',
+                              style: _sC2(c).copyWith(color: _mu(c)),
+                            ),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: <Widget>[
+                                optionPill(
+                                  label: 'VPN 仅 AI 白名单 ($aiPkgCount 包)',
+                                  active: aiOnly,
+                                  tone: _cP,
+                                  onTap: () => unawaited(
+                                    _applySplitTunnel(
+                                      st.copyWith(
+                                        androidAppMode:
+                                            SplitTunnelAndroidAppMode.aiOnly,
+                                      ),
+                                      toast: '手机同步默认模式已设为「VPN 仅 AI 白名单」',
+                                      toastKind: 'info',
                                     ),
-                                    toast: 'Android VPN 已切为「排除直连应用」模式',
-                                    toastKind: 'info',
                                   ),
                                 ),
-                              ),
-                              optionPill(
-                                label: '仅 AI 与代理应用进 VPN（白名单 · $aiPkgCount 包）',
-                                active: aiOnly,
-                                tone: _cP,
-                                onTap: () => unawaited(
-                                  _applySplitTunnel(
-                                    st.copyWith(
-                                      androidAppMode:
-                                          SplitTunnelAndroidAppMode.aiOnly,
+                                optionPill(
+                                  label: '非 TUN · 无 VPN 纯端口',
+                                  active: androidProxyOnly,
+                                  tone: _cB,
+                                  onTap: () => unawaited(
+                                    _applySplitTunnel(
+                                      st.copyWith(
+                                        androidAppMode:
+                                            SplitTunnelAndroidAppMode.proxyOnly,
+                                      ),
+                                      toast: '手机同步默认模式已设为「无 VPN 纯端口」',
+                                      toastKind: 'info',
                                     ),
-                                    toast:
-                                        'Android VPN 已切为「仅 AI 与代理应用进 VPN」白名单模式',
-                                    toastKind: 'success',
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          _txt(
-                            c,
-                            aiOnly
-                                ? '白名单模式（ACCEPT_SELECTED）：仅已启用的 AI 客户端、专享浏览器和指定代理 App 进入 VPN 隧道，办公/网银/国内 App 彻底不进 VPN。'
-                                : '排除模式（REJECT_SELECTED）：全机走 L3 路由表减法排除全部内网 CIDR，仅把设为直连的 App 排除出 VPN。',
-                            cap: true,
-                          ),
-                        ],
-                      ),
+                                optionPill(
+                                  label: 'VPN 全机路由排除',
+                                  active:
+                                      st.androidAppMode ==
+                                      SplitTunnelAndroidAppMode.excludeDirect,
+                                  tone: _cW,
+                                  onTap: () => unawaited(
+                                    _applySplitTunnel(
+                                      st.copyWith(
+                                        androidAppMode:
+                                            SplitTunnelAndroidAppMode
+                                                .excludeDirect,
+                                      ),
+                                      toast: '手机同步默认模式已设为「VPN 全机路由排除」',
+                                      toastKind: 'info',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                     ],
                   ),
                 ),

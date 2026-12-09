@@ -6455,12 +6455,17 @@ class BlueClashBridge {
       ..remove('rule-providers')
       ..remove('sub-rules');
     if (splitTunnel.enabled) {
-      cfg['tun'] = splitTunnel.buildTunPatch(
-        cfg['tun'] is Map ? Map<String, dynamic>.from(cfg['tun'] as Map) : null,
-      );
-      cfg['dns'] = splitTunnel.buildDnsConfig(
-        cfg['dns'] is Map ? Map<String, dynamic>.from(cfg['dns'] as Map) : null,
-      );
+      final useTun = Platform.isAndroid
+          ? splitTunnel.usesAndroidVpn
+          : splitTunnel.usesDesktopTun;
+      cfg['tun'] = useTun
+          ? splitTunnel.buildTunPatch(
+              cfg['tun'] is Map
+                  ? Map<String, dynamic>.from(cfg['tun'] as Map)
+                  : null,
+            )
+          : <String, dynamic>{'enable': false};
+      cfg['dns'] = splitTunnel.buildDnsConfig(forTun: useTun);
     } else if (cfg['tun'] is Map) {
       cfg['tun'] = Map<String, dynamic>.from(cfg['tun'] as Map)
         ..remove('route-address-set')
@@ -6909,6 +6914,29 @@ class BlueClashBridge {
         .update((s) => s.copyWith.tun(enable: enable));
   }
 
+  static List<String> activeAiPacDomains() {
+    final seen = <String>{'github.com', 'githubusercontent.com'};
+    for (final v in vendors) {
+      if (!v.enabled) continue;
+      for (final sl in v.subs) {
+        if (sl.exit.trim().toUpperCase() == 'DIRECT') continue;
+        for (final rd in sl.domains) {
+          final norm = SplitTunnelConfig.normalizeDomain(rd);
+          if (norm != null) seen.add(norm);
+        }
+      }
+    }
+    return seen.toList();
+  }
+
+  static int readMixedPort(Ref ref) {
+    try {
+      final p = ref.read(patchClashConfigProvider).mixedPort;
+      if (p > 0 && p <= 65535) return p;
+    } catch (_) {}
+    return defaultMixedPort;
+  }
+
   static List<String> androidAiWhitelistPackages() {
     final seen = <String>{};
     void addPkg(String raw) {
@@ -6954,6 +6982,17 @@ class BlueClashBridge {
     if (!allowWhenRunning && isRunning(ref)) return;
     final cur = ref.read(vpnSettingProvider);
     if (simple) {
+      final proxyOnly =
+          splitTunnel.enabled &&
+          splitTunnel.androidAppMode == SplitTunnelAndroidAppMode.proxyOnly;
+      if (proxyOnly) {
+        if (cur.enable) {
+          ref
+              .read(vpnSettingProvider.notifier)
+              .update((s) => s.copyWith(enable: false));
+        }
+        return;
+      }
       final directPkgs = <String>[
         for (final w in directRules)
           if (w.pkg.isNotEmpty) w.pkg,
@@ -7024,9 +7063,14 @@ class BlueClashBridge {
         final wantStack = cfg.resolvedTunStack;
         final wantMtu = cfg.tunMtu;
         final wantExcl = cfg.allExcludedCidrs;
-        final wantEnable = !Platform.isAndroid && onEnableTransition
-            ? true
-            : curTun.enable;
+        final bool wantEnable;
+        if (Platform.isAndroid) {
+          wantEnable = false;
+        } else if (cfg.usesDesktopTun) {
+          wantEnable = onEnableTransition ? true : curTun.enable;
+        } else {
+          wantEnable = false;
+        }
         if (curTun.enable != wantEnable ||
             curTun.stack != wantStack ||
             curTun.mtu != wantMtu ||
@@ -7066,13 +7110,31 @@ class BlueClashBridge {
           ...defaultBypassDomain,
           ...cfg.bypassDomainEntries(),
         }.toList();
-        final wantSysPx =
-            !Platform.isAndroid &&
-                onEnableTransition &&
-                cfg.autoDisableSystemProxy
-            ? false
-            : curNet.systemProxy;
+        final bool wantSysPx;
+        final bool wantPacMode;
+        final String wantPacScript;
+        if (Platform.isAndroid) {
+          wantSysPx = curNet.systemProxy;
+          wantPacMode = false;
+          wantPacScript = curNet.pacScript;
+        } else if (cfg.usesDesktopPac) {
+          wantSysPx = true;
+          wantPacMode = true;
+          wantPacScript = cfg.buildPacScript(aiDomains: activeAiPacDomains());
+        } else if (cfg.usesDesktopPortOnly) {
+          wantSysPx = false;
+          wantPacMode = false;
+          wantPacScript = curNet.pacScript;
+        } else {
+          wantSysPx = onEnableTransition && cfg.autoDisableSystemProxy
+              ? false
+              : curNet.systemProxy;
+          wantPacMode = false;
+          wantPacScript = curNet.pacScript;
+        }
         if (curNet.systemProxy != wantSysPx ||
+            curNet.pacMode != wantPacMode ||
+            curNet.pacScript != wantPacScript ||
             !curNet.bypassPrivateRoute ||
             !_sameStringList(curNet.bypassDomain, wantBypass)) {
           ref
@@ -7080,6 +7142,8 @@ class BlueClashBridge {
               .update(
                 (s) => s.copyWith(
                   systemProxy: wantSysPx,
+                  pacMode: wantPacMode,
+                  pacScript: wantPacScript,
                   bypassPrivateRoute: true,
                   bypassDomain: wantBypass,
                 ),
@@ -7087,10 +7151,18 @@ class BlueClashBridge {
         }
       } else if (onDisableTransition) {
         final baseBypass = List<String>.from(defaultBypassDomain);
-        if (!_sameStringList(curNet.bypassDomain, baseBypass)) {
+        if (curNet.pacMode ||
+            curNet.pacScript != defaultPacScript ||
+            !_sameStringList(curNet.bypassDomain, baseBypass)) {
           ref
               .read(networkSettingProvider.notifier)
-              .update((s) => s.copyWith(bypassDomain: baseBypass));
+              .update(
+                (s) => s.copyWith(
+                  pacMode: false,
+                  pacScript: defaultPacScript,
+                  bypassDomain: baseBypass,
+                ),
+              );
         }
       }
     } catch (_) {}
@@ -7268,10 +7340,11 @@ class BlueClashBridge {
       _ensureRuleAndProcessMode(ref);
       syncSplitTunnelToProviders(ref);
       if (!Platform.isAndroid) {
+        final allowPurePort = splitTunnel.usesDesktopPortOnly;
         final sysPx = ref.read(networkSettingProvider).systemProxy;
         final tunOn = ref.read(patchClashConfigProvider).tun.enable;
-        if (!sysPx && !tunOn) {
-          if (splitTunnel.enabled) {
+        if (!allowPurePort && !sysPx && !tunOn) {
+          if (splitTunnel.usesDesktopTun) {
             setTunEnabled(ref, true);
           } else {
             setSystemProxy(ref, true);

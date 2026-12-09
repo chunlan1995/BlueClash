@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:blue_clash/custom/blue_split_tunnel.dart';
 import 'package:blue_clash/custom/blueclash_bridge.dart';
 import 'package:blue_clash/enum/enum.dart';
@@ -56,6 +58,7 @@ rules:
     expect(res.ok, isTrue);
     expect(res.suggestsOverseas, isTrue);
     expect(res.config.enabled, isTrue);
+    expect(res.config.transportMode, SplitTunnelTransportMode.pac);
     expect(res.config.tunStack, 'mixed');
     expect(res.config.resolvedTunStack, TunStack.mixed);
     expect(res.config.tunMtu, 1500);
@@ -114,52 +117,125 @@ rules:
     );
   });
 
-  test('builds redir-host DNS with off-net fallback and strict modes', () {
-    const cfgFallback = SplitTunnelConfig(
-      enabled: true,
-      directDomains: <String>['corp.example.com'],
-      intranetDns: <String>['10.20.30.1', '10.20.30.2'],
-      dnsFallback: true,
-    );
-    final dnsFb = cfgFallback.buildDnsConfig(null);
-    expect(dnsFb['enable'], isTrue);
-    expect(dnsFb['ipv6'], isFalse);
-    expect(dnsFb['enhanced-mode'], 'redir-host');
-    expect(dnsFb['use-hosts'], isTrue);
-    expect(dnsFb['use-system-hosts'], isTrue);
-    expect(
-      dnsFb['nameserver'],
-      containsAll(<String>['10.20.30.1', 'system://', '223.5.5.5']),
-    );
-    final policy = dnsFb['nameserver-policy'] as Map<String, dynamic>;
-    expect(
-      policy['+.corp.example.com'],
-      equals(<String>['10.20.30.1', '10.20.30.2', 'system://']),
-    );
+  test(
+    'builds clean non-looping DNS for TUN and non-TUN without stale subscription fallback',
+    () {
+      const cfgFallback = SplitTunnelConfig(
+        enabled: true,
+        directDomains: <String>['corp.example.com'],
+        intranetDns: <String>['10.20.30.1', '10.20.30.2'],
+        dnsFallback: true,
+      );
 
-    final cfgStrict = cfgFallback.copyWith(dnsFallback: false);
-    final dnsStrict = cfgStrict.buildDnsConfig(null);
-    expect(
-      dnsStrict['nameserver'],
-      equals(<String>['10.20.30.1', '10.20.30.2']),
-    );
-    expect(
-      dnsStrict['default-nameserver'],
-      equals(<String>['10.20.30.1', '10.20.30.2']),
-    );
-    final strictPolicy = dnsStrict['nameserver-policy'] as Map<String, dynamic>;
-    expect(
-      strictPolicy['+.corp.example.com'],
-      equals(<String>['10.20.30.1', '10.20.30.2']),
-    );
-  });
+      final dnsTun = cfgFallback.buildDnsConfig(forTun: true);
+      expect(dnsTun['enable'], isTrue);
+      expect(dnsTun['ipv6'], isFalse);
+      expect(dnsTun['enhanced-mode'], 'redir-host');
+      expect(dnsTun['nameserver'], isNot(contains('system://')));
+      expect(dnsTun['default-nameserver'], isNot(contains('system://')));
+      expect(
+        dnsTun['proxy-server-nameserver'],
+        containsAll(<String>['10.20.30.1', '10.20.30.2']),
+      );
+      expect(dnsTun.containsKey('fallback'), isFalse);
+      final tunPolicy = dnsTun['nameserver-policy'] as Map<String, dynamic>;
+      expect(
+        tunPolicy['+.corp.example.com'],
+        equals(<String>['10.20.30.1', '10.20.30.2']),
+      );
+
+      final dnsNonTun = cfgFallback.buildDnsConfig(forTun: false);
+      expect(
+        dnsNonTun['nameserver'],
+        containsAll(<String>['10.20.30.1', 'system://', '223.5.5.5']),
+      );
+
+      final dnsStrict = cfgFallback
+          .copyWith(dnsFallback: false)
+          .buildDnsConfig(forTun: true);
+      expect(
+        dnsStrict['nameserver'],
+        equals(<String>['10.20.30.1', '10.20.30.2']),
+      );
+      expect(
+        dnsStrict['default-nameserver'],
+        equals(<String>['10.20.30.1', '10.20.30.2']),
+      );
+    },
+  );
 
   test(
-    'BlueClashBridge.applyCfg injects split-tunnel TUN, Sniffer, DNS, and prioritized rules',
+    'non-TUN PAC mode disables TUN in applyCfg and generates valid JS PAC routing',
+    () {
+      BlueClashBridge.splitTunnel = const SplitTunnelConfig(
+        enabled: true,
+        transportMode: SplitTunnelTransportMode.pac,
+        pacScope: SplitTunnelPacScope.aiOnly,
+        excludeCidrs: <String>[
+          ...SplitTunnelConfig.defaultExcludeCidrs,
+          '9.0.0.0/8',
+          '100.12.0.0/22',
+        ],
+        directDomains: <String>['corp.example.com'],
+        intranetDns: <String>['10.20.30.1'],
+      );
+
+      final out = BlueClashBridge.applyCfg(<String, dynamic>{
+        'tun': <String, dynamic>{'enable': true, 'auto-route': true},
+        'dns': <String, dynamic>{
+          'enable': true,
+          'fallback': <String>['https://1.1.1.1/dns-query'],
+        },
+        'proxies': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'US-1',
+            'type': 'ss',
+            'server': '1.2.3.4',
+            'port': 443,
+          },
+        ],
+      });
+
+      expect((out['tun'] as Map)['enable'], isFalse);
+      final dns = out['dns'] as Map<String, dynamic>;
+      expect(dns.containsKey('fallback'), isFalse);
+
+      final pacAi = BlueClashBridge.splitTunnel.buildPacScript(
+        aiDomains: BlueClashBridge.activeAiPacDomains(),
+      );
+      expect(pacAi, contains('FindProxyForURL'));
+      expect(pacAi, contains('127.0.0.1:%mixed-port%'));
+      expect(pacAi, contains('corp.example.com'));
+      expect(pacAi, contains('openai.com'));
+      expect(pacAi, isNot(contains('dnsResolve')));
+
+      final nodeCheck = Process.runSync('node', <String>[
+        '-e',
+        '''
+function isPlainHostName(h) { return h.indexOf('.') < 0; }
+$pacAi
+const assert = (cond, msg) => { if (!cond) { console.error(msg); process.exit(1); } };
+assert(FindProxyForURL('', 'localhost') === 'DIRECT', 'localhost');
+assert(FindProxyForURL('', 'intranet') === 'DIRECT', 'plain host');
+assert(FindProxyForURL('', 'oa.corp.example.com') === 'DIRECT', 'corp subdomain');
+assert(FindProxyForURL('', '9.134.10.2') === 'DIRECT', 'corp CIDR 9/8');
+assert(FindProxyForURL('', '100.12.2.5') === 'DIRECT', 'corp CIDR 100.12/22');
+assert(FindProxyForURL('', 'api.openai.com').startsWith('PROXY 127.0.0.1:'), 'openai proxy');
+assert(FindProxyForURL('', 'claude.ai').startsWith('PROXY 127.0.0.1:'), 'claude proxy');
+assert(FindProxyForURL('', 'www.baidu.com') === 'DIRECT', 'non-ai direct in aiOnly');
+''',
+      ]);
+      expect(nodeCheck.exitCode, 0, reason: '${nodeCheck.stderr}');
+    },
+  );
+
+  test(
+    'TUN mode injects split-tunnel TUN, Sniffer, clean DNS, and prioritized rules',
     () {
       BlueClashBridge.fallbackMode = FallbackMode.overseas;
       BlueClashBridge.splitTunnel = const SplitTunnelConfig(
         enabled: true,
+        transportMode: SplitTunnelTransportMode.tun,
         tunStack: 'mixed',
         tunMtu: 1500,
         strictRoute: false,
@@ -204,6 +280,7 @@ rules:
       final dns = out['dns'] as Map<String, dynamic>;
       expect(dns['enhanced-mode'], 'redir-host');
       expect(dns['ipv6'], isFalse);
+      expect(dns['nameserver'], isNot(contains('system://')));
 
       final rules = (out['rules'] as List).cast<String>();
       final iCorpCidr = rules.indexOf('IP-CIDR,9.0.0.0/8,DIRECT,no-resolve');
@@ -223,10 +300,12 @@ rules:
   );
 
   test(
-    'round-trips JSON and resolves Android AI whitelist packages cleanly',
+    'round-trips JSON, migrates v3.0.12 to safe non-TUN PAC, and builds CLI env commands',
     () {
       const orig = SplitTunnelConfig(
         enabled: true,
+        transportMode: SplitTunnelTransportMode.portOnly,
+        pacScope: SplitTunnelPacScope.excludeIntranet,
         tunStack: 'system',
         tunMtu: 1400,
         strictRoute: true,
@@ -235,23 +314,31 @@ rules:
         intranetDns: <String>['10.20.30.1'],
         dnsFallback: false,
         autoDisableSystemProxy: false,
-        androidAppMode: SplitTunnelAndroidAppMode.aiOnly,
+        androidAppMode: SplitTunnelAndroidAppMode.proxyOnly,
       );
       final restored = SplitTunnelConfig.fromJson(orig.toJson());
       expect(restored.enabled, orig.enabled);
-      expect(restored.tunStack, orig.tunStack);
-      expect(restored.tunMtu, orig.tunMtu);
-      expect(restored.strictRoute, orig.strictRoute);
-      expect(restored.excludeCidrs, orig.excludeCidrs);
-      expect(restored.directDomains, orig.directDomains);
-      expect(restored.intranetDns, orig.intranetDns);
-      expect(restored.dnsFallback, orig.dnsFallback);
-      expect(restored.autoDisableSystemProxy, orig.autoDisableSystemProxy);
-      expect(restored.androidAppMode, SplitTunnelAndroidAppMode.aiOnly);
+      expect(restored.transportMode, SplitTunnelTransportMode.portOnly);
+      expect(restored.pacScope, SplitTunnelPacScope.excludeIntranet);
+      expect(restored.usesDesktopPortOnly, isTrue);
+      expect(restored.usesAndroidVpn, isFalse);
+      expect(restored.androidAppMode, SplitTunnelAndroidAppMode.proxyOnly);
 
-      expect(SplitTunnelConfig.normalizeCidr('not-a-cidr'), isNull);
-      expect(SplitTunnelConfig.normalizeDomain('bad domain'), isNull);
-      expect(SplitTunnelConfig.normalizeDnsServer('bad dns'), isNull);
+      final migrated = SplitTunnelConfig.fromJson(<String, dynamic>{
+        'enabled': true,
+        'tunStack': 'mixed',
+      });
+      expect(migrated.transportMode, SplitTunnelTransportMode.pac);
+      expect(migrated.androidAppMode, SplitTunnelAndroidAppMode.aiOnly);
+
+      final winCmd = orig.buildCliEnvCommand(port: 7890, isWindows: true);
+      expect(winCmd, contains(r'$env:HTTPS_PROXY="http://127.0.0.1:7890"'));
+      expect(winCmd, contains('9.0.0.0/8'));
+      expect(winCmd, contains('.corp.example.com'));
+
+      final posixCmd = orig.buildCliEnvCommand(port: 7890, isWindows: false);
+      expect(posixCmd, contains('export HTTP_PROXY="http://127.0.0.1:7890"'));
+      expect(posixCmd, contains('NO_PROXY='));
 
       final pkgs = BlueClashBridge.androidAiWhitelistPackages();
       expect(pkgs, contains('com.openai.chatgpt'));

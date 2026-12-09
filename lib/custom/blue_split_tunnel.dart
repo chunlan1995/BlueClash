@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:blue_clash/enum/enum.dart';
@@ -5,7 +6,11 @@ import 'package:blue_clash/models/clash_config.dart'
     show defaultTunMtu, minTunMtu, privateRouteAddress;
 import 'package:yaml/yaml.dart';
 
-enum SplitTunnelAndroidAppMode { excludeDirect, aiOnly }
+enum SplitTunnelTransportMode { pac, portOnly, tun }
+
+enum SplitTunnelPacScope { aiOnly, excludeIntranet }
+
+enum SplitTunnelAndroidAppMode { proxyOnly, aiOnly, excludeDirect }
 
 typedef SplitTunnelYamlImportResult = ({
   bool ok,
@@ -20,6 +25,8 @@ typedef SplitTunnelYamlImportResult = ({
 class SplitTunnelConfig {
   const SplitTunnelConfig({
     this.enabled = false,
+    this.transportMode = SplitTunnelTransportMode.pac,
+    this.pacScope = SplitTunnelPacScope.aiOnly,
     this.tunStack = 'mixed',
     this.tunMtu = 1500,
     this.strictRoute = false,
@@ -28,7 +35,7 @@ class SplitTunnelConfig {
     this.intranetDns = const <String>[],
     this.dnsFallback = true,
     this.autoDisableSystemProxy = true,
-    this.androidAppMode = SplitTunnelAndroidAppMode.excludeDirect,
+    this.androidAppMode = SplitTunnelAndroidAppMode.aiOnly,
   });
 
   static const List<String> defaultExcludeCidrs = <String>[
@@ -53,13 +60,7 @@ class SplitTunnelConfig {
     'ff00::/8',
   };
 
-  static const List<String> _fallbackBootstrapDns = <String>[
-    '223.5.5.5',
-    '119.29.29.29',
-  ];
-
-  static const List<String> _fallbackMainDns = <String>[
-    'system://',
+  static const List<String> _fallbackPublicDns = <String>[
     '223.5.5.5',
     '119.29.29.29',
   ];
@@ -72,6 +73,8 @@ class SplitTunnelConfig {
   };
 
   final bool enabled;
+  final SplitTunnelTransportMode transportMode;
+  final SplitTunnelPacScope pacScope;
   final String tunStack;
   final int tunMtu;
   final bool strictRoute;
@@ -81,6 +84,18 @@ class SplitTunnelConfig {
   final bool dnsFallback;
   final bool autoDisableSystemProxy;
   final SplitTunnelAndroidAppMode androidAppMode;
+
+  bool get usesDesktopTun =>
+      enabled && transportMode == SplitTunnelTransportMode.tun;
+
+  bool get usesDesktopPac =>
+      enabled && transportMode == SplitTunnelTransportMode.pac;
+
+  bool get usesDesktopPortOnly =>
+      enabled && transportMode == SplitTunnelTransportMode.portOnly;
+
+  bool get usesAndroidVpn =>
+      !enabled || androidAppMode != SplitTunnelAndroidAppMode.proxyOnly;
 
   TunStack get resolvedTunStack => switch (tunStack.toLowerCase()) {
     'system' => TunStack.system,
@@ -107,6 +122,8 @@ class SplitTunnelConfig {
 
   SplitTunnelConfig copyWith({
     bool? enabled,
+    SplitTunnelTransportMode? transportMode,
+    SplitTunnelPacScope? pacScope,
     String? tunStack,
     int? tunMtu,
     bool? strictRoute,
@@ -118,6 +135,8 @@ class SplitTunnelConfig {
     SplitTunnelAndroidAppMode? androidAppMode,
   }) => SplitTunnelConfig(
     enabled: enabled ?? this.enabled,
+    transportMode: transportMode ?? this.transportMode,
+    pacScope: pacScope ?? this.pacScope,
     tunStack: _normalizeStack(tunStack ?? this.tunStack),
     tunMtu: (tunMtu ?? this.tunMtu).clamp(minTunMtu, defaultTunMtu),
     strictRoute: strictRoute ?? this.strictRoute,
@@ -138,6 +157,8 @@ class SplitTunnelConfig {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'enabled': enabled,
+    'transportMode': transportMode.name,
+    'pacScope': pacScope.name,
     'tunStack': tunStack,
     'tunMtu': tunMtu,
     'strictRoute': strictRoute,
@@ -167,12 +188,26 @@ class SplitTunnelConfig {
             rawDns.map((e) => normalizeDnsServer('$e')).whereType<String>(),
           )
         : const <String>[];
+    final tmName = '${raw['transportMode'] ?? ''}'.trim();
+    final transport = switch (tmName) {
+      'portOnly' => SplitTunnelTransportMode.portOnly,
+      'tun' => SplitTunnelTransportMode.tun,
+      _ => SplitTunnelTransportMode.pac,
+    };
+    final psName = '${raw['pacScope'] ?? ''}'.trim();
+    final scope = psName == SplitTunnelPacScope.excludeIntranet.name
+        ? SplitTunnelPacScope.excludeIntranet
+        : SplitTunnelPacScope.aiOnly;
     final modeName = '${raw['androidAppMode'] ?? ''}'.trim();
-    final appMode = modeName == SplitTunnelAndroidAppMode.aiOnly.name
-        ? SplitTunnelAndroidAppMode.aiOnly
-        : SplitTunnelAndroidAppMode.excludeDirect;
+    final appMode = switch (modeName) {
+      'proxyOnly' => SplitTunnelAndroidAppMode.proxyOnly,
+      'excludeDirect' => SplitTunnelAndroidAppMode.excludeDirect,
+      _ => SplitTunnelAndroidAppMode.aiOnly,
+    };
     return SplitTunnelConfig(
       enabled: raw['enabled'] == true,
+      transportMode: transport,
+      pacScope: scope,
       tunStack: _normalizeStack('${raw['tunStack'] ?? 'mixed'}'),
       tunMtu: (raw['tunMtu'] is num ? (raw['tunMtu'] as num).toInt() : 1500)
           .clamp(minTunMtu, defaultTunMtu),
@@ -221,10 +256,7 @@ class SplitTunnelConfig {
     },
   };
 
-  Map<String, dynamic> buildDnsConfig(Map<String, dynamic>? existing) {
-    final dns = existing != null
-        ? Map<String, dynamic>.from(existing)
-        : <String, dynamic>{};
+  Map<String, dynamic> buildDnsConfig({required bool forTun}) {
     final corp = intranetDns;
     final pureCorp = <String>[
       for (final s in corp)
@@ -233,41 +265,152 @@ class SplitTunnelConfig {
     final List<String> defaultNs;
     final List<String> mainNs;
     if (corp.isEmpty) {
-      defaultNs = List<String>.from(_fallbackBootstrapDns);
-      mainNs = List<String>.from(_fallbackMainDns);
+      defaultNs = forTun
+          ? List<String>.from(_fallbackPublicDns)
+          : <String>['system://', ..._fallbackPublicDns];
+      mainNs = List<String>.from(defaultNs);
     } else if (dnsFallback) {
-      defaultNs = _dedup(<String>[...pureCorp, ..._fallbackBootstrapDns]);
-      mainNs = _dedup(<String>[...corp, ..._fallbackMainDns]);
+      defaultNs = forTun
+          ? _dedup(<String>[...pureCorp, ..._fallbackPublicDns])
+          : _dedup(<String>[...pureCorp, 'system://', ..._fallbackPublicDns]);
+      mainNs = forTun
+          ? _dedup(<String>[...corp, ..._fallbackPublicDns])
+          : _dedup(<String>[...corp, 'system://', ..._fallbackPublicDns]);
     } else {
       defaultNs = pureCorp.isNotEmpty
           ? _dedup(pureCorp)
-          : const <String>['system://'];
+          : (forTun
+                ? const <String>['223.5.5.5']
+                : const <String>['system://']);
       mainNs = _dedup(corp);
     }
-    dns
-      ..['enable'] = true
-      ..['ipv6'] = false
-      ..['enhanced-mode'] = 'redir-host'
-      ..['use-hosts'] = true
-      ..['use-system-hosts'] = true
-      ..['default-nameserver'] = defaultNs
-      ..['nameserver'] = mainNs;
+    final dns = <String, dynamic>{
+      'enable': true,
+      'ipv6': false,
+      'enhanced-mode': 'redir-host',
+      'use-hosts': true,
+      'use-system-hosts': true,
+      'default-nameserver': defaultNs,
+      'proxy-server-nameserver': defaultNs,
+      'nameserver': mainNs,
+    };
     if (directDomains.isNotEmpty) {
-      final policy = <String, dynamic>{
-        if (dns['nameserver-policy'] is Map)
-          ...Map<String, dynamic>.from(dns['nameserver-policy'] as Map),
-      };
       final policyServers = corp.isNotEmpty
-          ? (dnsFallback
+          ? (!forTun && dnsFallback
                 ? _dedup(<String>[...corp, 'system://'])
                 : _dedup(corp))
-          : const <String>['system://', '223.5.5.5'];
-      for (final d in directDomains) {
-        policy['+.$d'] = policyServers;
-      }
-      dns['nameserver-policy'] = policy;
+          : (forTun
+                ? const <String>['223.5.5.5']
+                : const <String>['system://', '223.5.5.5']);
+      dns['nameserver-policy'] = <String, dynamic>{
+        for (final d in directDomains) '+.$d': policyServers,
+      };
     }
     return dns;
+  }
+
+  String buildPacScript({required Iterable<String> aiDomains}) {
+    final directDoms = _dedup(
+      directDomains.map(normalizeDomain).whereType<String>(),
+    );
+    final aiDoms = _dedup(<String>[
+      for (final raw in aiDomains)
+        if (normalizeDomain(raw) case final d? when !directDoms.contains(d)) d,
+    ]);
+    final ipv4Cidrs = <(int, int)>[];
+    for (final c in allExcludedCidrs) {
+      final parsed = _parseIpv4CidrInts(c);
+      if (parsed != null) ipv4Cidrs.add(parsed);
+    }
+    final cidrJson = jsonEncode(<List<int>>[
+      for (final (net, mask) in ipv4Cidrs) <int>[net, mask],
+    ]);
+    final directJson = jsonEncode(directDoms);
+    final aiJson = jsonEncode(aiDoms);
+    final proxyRet =
+        'PROXY 127.0.0.1:%mixed-port%; SOCKS5 127.0.0.1:%mixed-port%; DIRECT';
+    final b = StringBuffer()
+      ..writeln('var _DIRECT_DOMAINS = $directJson;')
+      ..writeln('var _EXCLUDED_CIDRS = $cidrJson;');
+    if (pacScope == SplitTunnelPacScope.aiOnly) {
+      b.writeln('var _AI_DOMAINS = $aiJson;');
+    }
+    b
+      ..writeln('function _ipToInt(ip) {')
+      ..writeln("  var p = ip.split('.');")
+      ..writeln('  if (p.length !== 4) return -1;')
+      ..writeln(
+        '  var a = parseInt(p[0], 10), b = parseInt(p[1], 10), c = parseInt(p[2], 10), d = parseInt(p[3], 10);',
+      )
+      ..writeln(
+        '  if (isNaN(a) || isNaN(b) || isNaN(c) || isNaN(d) || a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255) return -1;',
+      )
+      ..writeln(
+        '  return ((((a << 24) >>> 0) | ((b << 16) >>> 0) | ((c << 8) >>> 0) | (d >>> 0)) >>> 0);',
+      )
+      ..writeln('}')
+      ..writeln('function _matchDomain(h, list) {')
+      ..writeln('  for (var i = 0; i < list.length; i++) {')
+      ..writeln('    var d = list[i];')
+      ..writeln(
+        "    if (h === d || (h.length > d.length && h.slice(-d.length - 1) === '.' + d)) return true;",
+      )
+      ..writeln('  }')
+      ..writeln('  return false;')
+      ..writeln('}')
+      ..writeln('function FindProxyForURL(url, host) {')
+      ..writeln("  var h = (host || '').toLowerCase();")
+      ..writeln(
+        "  if (!h || isPlainHostName(h) || h === 'localhost' || h === '::1') return 'DIRECT';",
+      )
+      ..writeln("  if (_matchDomain(h, _DIRECT_DOMAINS)) return 'DIRECT';")
+      ..writeln(r'  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) {')
+      ..writeln('    var ip = _ipToInt(h);')
+      ..writeln('    if (ip >= 0) {')
+      ..writeln('      for (var i = 0; i < _EXCLUDED_CIDRS.length; i++) {')
+      ..writeln(
+        "        if (((ip & _EXCLUDED_CIDRS[i][1]) >>> 0) === _EXCLUDED_CIDRS[i][0]) return 'DIRECT';",
+      )
+      ..writeln('      }')
+      ..writeln('    }')
+      ..writeln('  }');
+    if (pacScope == SplitTunnelPacScope.aiOnly) {
+      b
+        ..writeln("  if (_matchDomain(h, _AI_DOMAINS)) return '$proxyRet';")
+        ..writeln("  return 'DIRECT';");
+    } else {
+      b.writeln("  return '$proxyRet';");
+    }
+    b.writeln('}');
+    return b.toString();
+  }
+
+  String buildNoProxyList() {
+    final items = <String>[
+      'localhost',
+      '127.0.0.1',
+      '::1',
+      for (final c in excludeCidrs)
+        if (!_nonDestinationRuleCidrs.contains(c)) c,
+      for (final d in directDomains) '.$d',
+    ];
+    return _dedup(items).join(',');
+  }
+
+  String buildCliEnvCommand({required int port, required bool isWindows}) {
+    final httpUrl = 'http://127.0.0.1:$port';
+    final socksUrl = 'socks5://127.0.0.1:$port';
+    final noProxy = buildNoProxyList();
+    if (isWindows) {
+      return '\$env:HTTP_PROXY="$httpUrl"; '
+          '\$env:HTTPS_PROXY="$httpUrl"; '
+          '\$env:ALL_PROXY="$socksUrl"; '
+          '\$env:NO_PROXY="$noProxy"';
+    }
+    return 'export HTTP_PROXY="$httpUrl" '
+        'HTTPS_PROXY="$httpUrl" '
+        'ALL_PROXY="$socksUrl" '
+        'NO_PROXY="$noProxy"';
   }
 
   List<String> directCidrRules() {
@@ -293,11 +436,26 @@ class SplitTunnelConfig {
     return _dedup(out);
   }
 
-  String summaryText() {
+  String summaryText({required bool isAndroid, int port = 7890}) {
+    final modeTag = isAndroid
+        ? switch (androidAppMode) {
+            SplitTunnelAndroidAppMode.proxyOnly =>
+              '非 VPN 纯端口 (127.0.0.1:$port)',
+            SplitTunnelAndroidAppMode.aiOnly => 'VPN 仅 AI 白名单',
+            SplitTunnelAndroidAppMode.excludeDirect =>
+              'VPN 路由排除 ($tunStack · MTU $tunMtu)',
+          }
+        : switch (transportMode) {
+            SplitTunnelTransportMode.pac =>
+              pacScope == SplitTunnelPacScope.aiOnly
+                  ? '非 TUN · PAC 仅 AI 走代理'
+                  : '非 TUN · PAC 排除内网',
+            SplitTunnelTransportMode.portOnly =>
+              '非 TUN · 纯端口 (127.0.0.1:$port)',
+            SplitTunnelTransportMode.tun => 'TUN $tunStack · MTU $tunMtu',
+          };
     final parts = <String>[
-      'TUN $tunStack',
-      'MTU $tunMtu',
-      'redir-host',
+      modeTag,
       '排除 ${allExcludedCidrs.length} 网段',
       if (directDomains.isNotEmpty) '${directDomains.length} 直连域',
       if (intranetDns.isNotEmpty)
@@ -309,7 +467,7 @@ class SplitTunnelConfig {
   String exportYamlSnippet() {
     final b = StringBuffer()
       ..writeln('tun:')
-      ..writeln('  enable: true')
+      ..writeln('  enable: ${transportMode == SplitTunnelTransportMode.tun}')
       ..writeln('  stack: "$tunStack"')
       ..writeln('  mtu: $tunMtu')
       ..writeln('  auto-route: true')
@@ -566,7 +724,6 @@ class SplitTunnelConfig {
       intranetDns: mergedDns.isNotEmpty ? mergedDns : base.intranetDns,
     );
     final msgParts = <String>[
-      'TUN ${next.tunStack} / MTU ${next.tunMtu}',
       '${next.excludeCidrs.length} 个排除网段',
       if (next.directDomains.isNotEmpty) '${next.directDomains.length} 个直连域',
       if (next.intranetDns.isNotEmpty) '${next.intranetDns.length} 个内网 DNS',
@@ -580,6 +737,25 @@ class SplitTunnelConfig {
       dnsCount: next.intranetDns.length,
       suggestsOverseas: suggestsOverseas,
     );
+  }
+
+  static (int, int)? _parseIpv4CidrInts(String cidr) {
+    final slash = cidr.indexOf('/');
+    if (slash <= 0 || slash == cidr.length - 1) return null;
+    final ip = InternetAddress.tryParse(cidr.substring(0, slash));
+    final prefix = int.tryParse(cidr.substring(slash + 1));
+    if (ip == null ||
+        ip.type != InternetAddressType.IPv4 ||
+        prefix == null ||
+        prefix < 0 ||
+        prefix > 32) {
+      return null;
+    }
+    final b = ip.rawAddress;
+    final addr =
+        ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) & 0xFFFFFFFF;
+    final mask = prefix == 0 ? 0 : ((0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF);
+    return (addr & mask, mask);
   }
 
   static String _extractInlineSection(
