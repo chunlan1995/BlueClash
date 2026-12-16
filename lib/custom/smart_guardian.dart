@@ -624,7 +624,8 @@ class GuardianNotifier extends Notifier<GuardianState> {
         }
         newTr['exe:${n.exe.toLowerCase()}'] = cMt;
         if (!_B.autoCompanion) continue;
-        if (_B.isTransientShellOrWebView(n.exe, n.path)) {
+        if (_B.isTransientShellOrWebView(n.exe, n.path) ||
+            _B.isNonProxyCompanionCandidate(n.exe, n.path)) {
           continue;
         }
         if (_B.findAnyCompanionRecord(n.exe, n.path) != null) {
@@ -1414,6 +1415,38 @@ class GuardianNotifier extends Notifier<GuardianState> {
     unawaited(_tf());
   }
 
+  Future<void> setAppRuleExit(String ruleId, String exitCode) async {
+    final target = _B.appRules.where((w) => w.id == ruleId).firstOrNull;
+    if (target == null || target.exit == exitCode) return;
+    final next = <AppRuleEntry>[
+      for (final w in _B.appRules)
+        w.id == ruleId
+            ? (
+                id: w.id,
+                label: w.label,
+                exe: w.exe,
+                dir: w.dir,
+                pkg: w.pkg,
+                exit: exitCode,
+              )
+            : w,
+    ];
+    await _B.saveAppRules(ref, next, onStatusChanged: _emit);
+    if (_B.isRunning(ref)) {
+      final want = _B.wlExitTargetOf(exitCode);
+      for (final c in await _B.fetchConns(ref)) {
+        if (_B.matchAppEntry(target, c.proc, c.procPath) &&
+            !c.chains.contains(want)) {
+          await _B.closeConn(ref, c.id);
+        }
+      }
+    }
+    _emit();
+    unawaited(_tf());
+  }
+
+  void syncAppsState() => _emit();
+
   Future<void> applyBatchToCountry(
     String targetRc,
     Set<String> selectedIds,
@@ -1683,8 +1716,20 @@ class GuardianNotifier extends Notifier<GuardianState> {
   Future<void> cycleFbMode() => setFbMode(_B.nextFallbackMode(_B.fallbackMode));
 
   Future<void> setFbMode(FallbackMode mode) async {
-    if (_B.fallbackMode == mode) return;
+    final leavingPassthrough =
+        mode != FallbackMode.direct &&
+        _B.splitTunnel.enabled &&
+        (Platform.isAndroid
+            ? _B.splitTunnel.androidAppMode !=
+                  SplitTunnelAndroidAppMode.excludeDirect
+            : _B.splitTunnel.usesDesktopPortOnly);
+    if (_B.fallbackMode == mode && !leavingPassthrough) return;
     _B.fallbackMode = mode;
+    if (leavingPassthrough) {
+      _B.splitTunnel = _B.splitTunnel.copyWith(enabled: false);
+      _B.splitTunnelRev++;
+      _B.syncSplitTunnelToProviders(ref, onDisableTransition: true);
+    }
     _emit();
     await _B.requestApplyProfile(ref, onStatusChanged: _emit);
     if (mode != FallbackMode.proxy && _B.isRunning(ref)) {
@@ -1702,7 +1747,7 @@ class GuardianNotifier extends Notifier<GuardianState> {
     final (title, detail) = switch (mode) {
       FallbackMode.direct => (
         '默认出口已切为「全局直连 (仅代理规则列表)」',
-        '已收起基准国家选择；主进程、伴生进程与专享浏览器统一走代理，其余走物理直连',
+        '已收起基准国家选择；仅白名单中的浏览器、AI 项目与指定软件走代理，其余走物理直连',
       ),
       FallbackMode.overseas => (
         '默认出口已切为「海外代理 (非中国大陆走 ${_cRl()})」',
@@ -1717,12 +1762,58 @@ class GuardianNotifier extends Notifier<GuardianState> {
     await _rcGs();
   }
 
+  Future<void> applySplitTunnel(
+    SplitTunnelConfig next, {
+    bool onEnableTransition = false,
+    bool onDisableTransition = false,
+  }) async {
+    final strictPassthrough =
+        next.enabled &&
+        (Platform.isAndroid
+            ? next.androidAppMode != SplitTunnelAndroidAppMode.excludeDirect
+            : next.usesDesktopPortOnly);
+    if (strictPassthrough && _B.fallbackMode != FallbackMode.direct) {
+      _B.fallbackMode = FallbackMode.direct;
+    }
+    _emit();
+    await _B.applySplitTunnelConfig(
+      ref,
+      next,
+      onEnableTransition: onEnableTransition,
+      onDisableTransition: onDisableTransition,
+      onStatusChanged: _emit,
+    );
+    if (strictPassthrough && _B.isRunning(ref)) {
+      for (final c in await _B.fetchConns(ref)) {
+        if (!c.chains.contains('DIRECT') &&
+            _B.findAppRule(c.proc, c.procPath) == null &&
+            _B.findEnabledBrowserEnv(c.proc, c.procPath) == null &&
+            _B.findActiveCompanionRule(c.proc, c.procPath) == null &&
+            _B.matchV(c.proc, c.procPath, c.host) == null) {
+          await _B.closeConn(ref, c.id);
+        }
+      }
+    }
+    _emit();
+    await _rcGs();
+  }
+
   void setSysProxy(bool v) {
+    if (v && !Platform.isAndroid && _B.splitTunnel.usesDesktopPortOnly) {
+      _B.setSystemProxy(ref, false);
+      _B.showBannerMsg('内网穿透模式下已锁定关闭系统代理（仅放行白名单隔离通道）', kind: 'warn');
+      return;
+    }
     _B.setSystemProxy(ref, v);
     _log(LogCat.core, v ? '已开启系统代理接管' : '已关闭系统代理接管', '与原版系统代理开关实时同步');
   }
 
   void setTun(bool v) {
+    if (v && !Platform.isAndroid && _B.splitTunnel.usesDesktopPortOnly) {
+      _B.setTunEnabled(ref, false);
+      _B.showBannerMsg('内网穿透模式下已锁定关闭 TUN 网卡，以免与公司 iOA / 内网冲突', kind: 'warn');
+      return;
+    }
     _B.setTunEnabled(ref, v);
     _log(
       LogCat.core,

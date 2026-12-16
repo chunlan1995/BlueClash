@@ -23,9 +23,11 @@ typedef SplitTunnelYamlImportResult = ({
 });
 
 class SplitTunnelConfig {
+  static const int _schemaVersion = 2;
+
   const SplitTunnelConfig({
     this.enabled = false,
-    this.transportMode = SplitTunnelTransportMode.pac,
+    this.transportMode = SplitTunnelTransportMode.portOnly,
     this.pacScope = SplitTunnelPacScope.aiOnly,
     this.tunStack = 'mixed',
     this.tunMtu = 1500,
@@ -156,6 +158,7 @@ class SplitTunnelConfig {
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+    'schemaVer': _schemaVersion,
     'enabled': enabled,
     'transportMode': transportMode.name,
     'pacScope': pacScope.name,
@@ -172,6 +175,9 @@ class SplitTunnelConfig {
 
   factory SplitTunnelConfig.fromJson(Object? raw) {
     if (raw is! Map) return const SplitTunnelConfig();
+    final schemaVer = raw['schemaVer'] is num
+        ? (raw['schemaVer'] as num).toInt()
+        : 1;
     final rawCidrs = raw['excludeCidrs'];
     final parsedCidrs = rawCidrs is List
         ? _dedup(rawCidrs.map((e) => normalizeCidr('$e')).whereType<String>())
@@ -189,13 +195,17 @@ class SplitTunnelConfig {
           )
         : const <String>[];
     final tmName = '${raw['transportMode'] ?? ''}'.trim();
-    final transport = switch (tmName) {
-      'portOnly' => SplitTunnelTransportMode.portOnly,
-      'tun' => SplitTunnelTransportMode.tun,
-      _ => SplitTunnelTransportMode.pac,
-    };
+    final transport = schemaVer < _schemaVersion
+        ? SplitTunnelTransportMode.portOnly
+        : switch (tmName) {
+            'pac' => SplitTunnelTransportMode.pac,
+            'tun' => SplitTunnelTransportMode.tun,
+            _ => SplitTunnelTransportMode.portOnly,
+          };
     final psName = '${raw['pacScope'] ?? ''}'.trim();
-    final scope = psName == SplitTunnelPacScope.excludeIntranet.name
+    final scope =
+        schemaVer >= _schemaVersion &&
+            psName == SplitTunnelPacScope.excludeIntranet.name
         ? SplitTunnelPacScope.excludeIntranet
         : SplitTunnelPacScope.aiOnly;
     final modeName = '${raw['androidAppMode'] ?? ''}'.trim();
@@ -256,6 +266,32 @@ class SplitTunnelConfig {
     },
   };
 
+  static const List<String> _builtinIntranetSuffixes = <String>[
+    'local',
+    'internal',
+    'corp',
+    'lan',
+    'intranet',
+    'home.arpa',
+  ];
+
+  static const String scopedListenerName = 'bc-scoped';
+
+  static int scopedProxyPortOf(int mixedPort) {
+    if (mixedPort <= 0 || mixedPort > 65535) return 7891;
+    return mixedPort == 65535 ? 65534 : mixedPort + 1;
+  }
+
+  static List<Map<String, dynamic>> buildScopedListeners(int mixedPort) =>
+      <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': scopedListenerName,
+          'type': 'mixed',
+          'listen': '127.0.0.1',
+          'port': scopedProxyPortOf(mixedPort),
+        },
+      ];
+
   Map<String, dynamic> buildDnsConfig({required bool forTun}) {
     final corp = intranetDns;
     final pureCorp = <String>[
@@ -264,24 +300,29 @@ class SplitTunnelConfig {
     ];
     final List<String> defaultNs;
     final List<String> mainNs;
-    if (corp.isEmpty) {
-      defaultNs = forTun
-          ? List<String>.from(_fallbackPublicDns)
-          : <String>['system://', ..._fallbackPublicDns];
+    if (!forTun) {
+      if (corp.isEmpty) {
+        defaultNs = const <String>['system://'];
+        mainNs = const <String>['system://'];
+      } else if (dnsFallback) {
+        defaultNs = _dedup(<String>[...pureCorp, 'system://']);
+        mainNs = _dedup(<String>[...corp, 'system://']);
+      } else {
+        defaultNs = pureCorp.isNotEmpty
+            ? _dedup(pureCorp)
+            : const <String>['system://'];
+        mainNs = _dedup(corp);
+      }
+    } else if (corp.isEmpty) {
+      defaultNs = List<String>.from(_fallbackPublicDns);
       mainNs = List<String>.from(defaultNs);
     } else if (dnsFallback) {
-      defaultNs = forTun
-          ? _dedup(<String>[...pureCorp, ..._fallbackPublicDns])
-          : _dedup(<String>[...pureCorp, 'system://', ..._fallbackPublicDns]);
-      mainNs = forTun
-          ? _dedup(<String>[...corp, ..._fallbackPublicDns])
-          : _dedup(<String>[...corp, 'system://', ..._fallbackPublicDns]);
+      defaultNs = _dedup(<String>[...pureCorp, ..._fallbackPublicDns]);
+      mainNs = _dedup(<String>[...corp, ..._fallbackPublicDns]);
     } else {
       defaultNs = pureCorp.isNotEmpty
           ? _dedup(pureCorp)
-          : (forTun
-                ? const <String>['223.5.5.5']
-                : const <String>['system://']);
+          : const <String>['223.5.5.5'];
       mainNs = _dedup(corp);
     }
     final dns = <String, dynamic>{
@@ -310,9 +351,10 @@ class SplitTunnelConfig {
   }
 
   String buildPacScript({required Iterable<String> aiDomains}) {
-    final directDoms = _dedup(
-      directDomains.map(normalizeDomain).whereType<String>(),
-    );
+    final directDoms = _dedup(<String>[
+      ...directDomains.map(normalizeDomain).whereType<String>(),
+      ..._builtinIntranetSuffixes,
+    ]);
     final aiDoms = _dedup(<String>[
       for (final raw in aiDomains)
         if (normalizeDomain(raw) case final d? when !directDoms.contains(d)) d,
@@ -327,7 +369,7 @@ class SplitTunnelConfig {
     ]);
     final directJson = jsonEncode(directDoms);
     final aiJson = jsonEncode(aiDoms);
-    final proxyRet =
+    const proxyRet =
         'PROXY 127.0.0.1:%mixed-port%; SOCKS5 127.0.0.1:%mixed-port%; DIRECT';
     final b = StringBuffer()
       ..writeln('var _DIRECT_DOMAINS = $directJson;')
@@ -393,8 +435,121 @@ class SplitTunnelConfig {
       for (final c in excludeCidrs)
         if (!_nonDestinationRuleCidrs.contains(c)) c,
       for (final d in directDomains) '.$d',
+      for (final s in _builtinIntranetSuffixes) '.$s',
     ];
     return _dedup(items).join(',');
+  }
+
+  String buildChromiumBypassList() {
+    final items = <String>[
+      'localhost',
+      '127.*',
+      '::1',
+      '<local>',
+      for (final s in _builtinIntranetSuffixes) '*.$s',
+      for (final c in excludeCidrs)
+        if (!_nonDestinationRuleCidrs.contains(c)) c,
+      for (final d in directDomains) ...<String>['*.$d', d],
+    ];
+    return _dedup(items).join(';');
+  }
+
+  Map<String, String> buildScopedProcessEnv({required int port}) {
+    final httpUrl = 'http://127.0.0.1:$port';
+    final socksUrl = 'socks5://127.0.0.1:$port';
+    final noProxy = buildNoProxyList();
+    return <String, String>{
+      'HTTP_PROXY': httpUrl,
+      'HTTPS_PROXY': httpUrl,
+      'ALL_PROXY': socksUrl,
+      'NO_PROXY': noProxy,
+      'http_proxy': httpUrl,
+      'https_proxy': httpUrl,
+      'all_proxy': socksUrl,
+      'no_proxy': noProxy,
+    };
+  }
+
+  static bool isFirefoxLikeApp(String exeOrId) {
+    final low = exeOrId.trim().toLowerCase();
+    return low == 'firefox' ||
+        low.contains('firefox') ||
+        low.contains('zen') ||
+        low.contains('waterfox') ||
+        low.contains('librewolf') ||
+        low.contains('floorp');
+  }
+
+  static bool isChromiumLikeApp(String exeOrId) {
+    if (isFirefoxLikeApp(exeOrId)) return false;
+    final low = exeOrId.trim().toLowerCase();
+    return const <String>[
+      'chrome',
+      'msedge',
+      'edge',
+      'brave',
+      'vivaldi',
+      'opera',
+      'arc',
+      'chromium',
+      'sunbrowser',
+      'adspower',
+      'bitbrowser',
+      'morelogin',
+      'hubstudio',
+      'ixbrowser',
+      'antigravity',
+      'cursor',
+      'windsurf',
+      'trae',
+      'kiro',
+      'qoder',
+      'chatgpt',
+      'claude',
+      'perplexity',
+      'cherrystudio',
+      'cherry studio',
+      'chatbox',
+    ].any(low.contains);
+  }
+
+  List<String> buildScopedLaunchArgs({
+    required String exeOrId,
+    required int port,
+    String? isolatedProfileDir,
+  }) {
+    if (isFirefoxLikeApp(exeOrId)) {
+      if (isolatedProfileDir == null || isolatedProfileDir.trim().isEmpty) {
+        return const <String>[];
+      }
+      return <String>['-profile', isolatedProfileDir.trim(), '-no-remote'];
+    }
+    if (!isChromiumLikeApp(exeOrId)) {
+      return const <String>[];
+    }
+    return <String>[
+      if (isolatedProfileDir != null && isolatedProfileDir.trim().isNotEmpty)
+        '--user-data-dir=${isolatedProfileDir.trim()}',
+      '--proxy-server=http://127.0.0.1:$port',
+      '--proxy-bypass-list=${buildChromiumBypassList()}',
+    ];
+  }
+
+  String buildFirefoxIsolatedUserJs(int port) {
+    final noProxy = buildNoProxyList().replaceAll('"', '');
+    return <String>[
+      'user_pref("network.proxy.type", 1);',
+      'user_pref("network.proxy.http", "127.0.0.1");',
+      'user_pref("network.proxy.http_port", $port);',
+      'user_pref("network.proxy.ssl", "127.0.0.1");',
+      'user_pref("network.proxy.ssl_port", $port);',
+      'user_pref("network.proxy.socks", "127.0.0.1");',
+      'user_pref("network.proxy.socks_port", $port);',
+      'user_pref("network.proxy.socks_version", 5);',
+      'user_pref("network.proxy.socks_remote_dns", true);',
+      'user_pref("network.proxy.share_proxy_settings", false);',
+      'user_pref("network.proxy.no_proxies_on", "$noProxy");',
+    ].join('\n');
   }
 
   String buildCliEnvCommand({required int port, required bool isWindows}) {
@@ -413,6 +568,79 @@ class SplitTunnelConfig {
         'NO_PROXY="$noProxy"';
   }
 
+  String buildPowerShellPromptCommand({required int port}) {
+    final envSet = buildCliEnvCommand(port: port, isWindows: true);
+    return '$envSet; Write-Host "BlueClash 隔离代理终端已就绪 -> 127.0.0.1:$port (内网自动直连)" -ForegroundColor Cyan';
+  }
+
+  static String _sanitizeCmdToken(String raw) =>
+      raw.replaceAll(RegExp(r'[\r\n\x00"&|<>^%!`]'), '');
+
+  static String _quotePosix(String raw) =>
+      "'${raw.replaceAll(RegExp(r'[\r\n\x00]'), '').replaceAll("'", "'\\''")}'";
+
+  String buildIsolatedLauncherScript({
+    required bool isWindows,
+    required bool isMacOS,
+    required String label,
+    required String exePath,
+    required int port,
+    String? isolatedProfileDir,
+    String? wakeUri,
+  }) {
+    final trimmedExe = exePath.trim();
+    if (trimmedExe.isEmpty ||
+        trimmedExe.startsWith(r'\\') ||
+        trimmedExe.startsWith('//') ||
+        RegExp(r'[\r\n\x00]').hasMatch(trimmedExe)) {
+      return '';
+    }
+    final args = buildScopedLaunchArgs(
+      exeOrId: trimmedExe,
+      port: port,
+      isolatedProfileDir: isolatedProfileDir,
+    );
+    final httpUrl = 'http://127.0.0.1:$port';
+    final socksUrl = 'socks5://127.0.0.1:$port';
+    final noProxy = buildNoProxyList();
+    if (isWindows) {
+      final safeExe = _sanitizeCmdToken(trimmedExe);
+      final safeArgs = args.map((a) => '"${_sanitizeCmdToken(a)}"').join(' ');
+      final safeWake = wakeUri == null ? '' : _sanitizeCmdToken(wakeUri.trim());
+      final lines = <String>[
+        '@echo off',
+        'chcp 65001 >nul',
+        'setlocal',
+        'set "HTTP_PROXY=$httpUrl"',
+        'set "HTTPS_PROXY=$httpUrl"',
+        'set "ALL_PROXY=$socksUrl"',
+        'set "NO_PROXY=${_sanitizeCmdToken(noProxy)}"',
+        'set "http_proxy=$httpUrl"',
+        'set "https_proxy=$httpUrl"',
+        'set "all_proxy=$socksUrl"',
+        'set "no_proxy=${_sanitizeCmdToken(noProxy)}"',
+        if (safeWake.isNotEmpty) ...<String>[
+          'powershell -NoProfile -Command "if (-not (Test-NetConnection -ComputerName 127.0.0.1 -Port $port -WarningAction SilentlyContinue).TcpTestSucceeded) { exit 1 }" >nul 2>&1 || (start "" "$safeWake" & timeout /t 2 /nobreak >nul)',
+        ],
+        'start "" "$safeExe"${safeArgs.isEmpty ? '' : ' $safeArgs'}',
+      ];
+      return lines.join('\r\n');
+    }
+    final isAppBundle = isMacOS && trimmedExe.endsWith('.app');
+    final launchLine = isAppBundle
+        ? 'open -na ${_quotePosix(trimmedExe)}${args.isEmpty ? '' : ' --args ${args.map(_quotePosix).join(' ')}'}'
+        : '${_quotePosix(trimmedExe)}${args.isEmpty ? '' : ' ${args.map(_quotePosix).join(' ')}'} >/dev/null 2>&1 &';
+    final lines = <String>[
+      '#!/bin/sh',
+      'export HTTP_PROXY="$httpUrl" HTTPS_PROXY="$httpUrl" ALL_PROXY="$socksUrl" NO_PROXY=${_quotePosix(noProxy)}',
+      'export http_proxy="$httpUrl" https_proxy="$httpUrl" all_proxy="$socksUrl" no_proxy=${_quotePosix(noProxy)}',
+      if (wakeUri != null && wakeUri.trim().isNotEmpty)
+        '${isMacOS ? 'open' : 'xdg-open'} ${_quotePosix(wakeUri.trim())} >/dev/null 2>&1 || true',
+      launchLine,
+    ];
+    return lines.join('\n');
+  }
+
   List<String> directCidrRules() {
     final out = <String>[];
     for (final c in excludeCidrs) {
@@ -425,6 +653,7 @@ class SplitTunnelConfig {
 
   List<String> directDomainRules() => <String>[
     for (final d in directDomains) 'DOMAIN-SUFFIX,$d,DIRECT',
+    for (final s in _builtinIntranetSuffixes) 'DOMAIN-SUFFIX,$s,DIRECT',
   ];
 
   List<String> bypassDomainEntries() {
@@ -440,18 +669,18 @@ class SplitTunnelConfig {
     final modeTag = isAndroid
         ? switch (androidAppMode) {
             SplitTunnelAndroidAppMode.proxyOnly =>
-              '非 VPN 纯端口 (127.0.0.1:$port)',
-            SplitTunnelAndroidAppMode.aiOnly => 'VPN 仅 AI 白名单',
+              '内网穿透 · 无 VPN 纯端口 (127.0.0.1:$port)',
+            SplitTunnelAndroidAppMode.aiOnly => '内网穿透 · 仅白名单应用走 VPN',
             SplitTunnelAndroidAppMode.excludeDirect =>
               'VPN 路由排除 ($tunStack · MTU $tunMtu)',
           }
         : switch (transportMode) {
             SplitTunnelTransportMode.pac =>
               pacScope == SplitTunnelPacScope.aiOnly
-                  ? '非 TUN · PAC 仅 AI 走代理'
-                  : '非 TUN · PAC 排除内网',
+                  ? '兼容 PAC · 仅 AI 域名走代理'
+                  : '兼容 PAC · 排除内网',
             SplitTunnelTransportMode.portOnly =>
-              '非 TUN · 纯端口 (127.0.0.1:$port)',
+              '内网穿透 · 仅白名单走隔离口 (${scopedProxyPortOf(port)})，其余全不代理',
             SplitTunnelTransportMode.tun => 'TUN $tunStack · MTU $tunMtu',
           };
     final parts = <String>[
@@ -730,7 +959,7 @@ class SplitTunnelConfig {
     ];
     return (
       ok: true,
-      msg: '已导入并启用隧道分离：${msgParts.join('、')}',
+      msg: '已导入并启用内网穿透：${msgParts.join('、')}',
       config: next,
       cidrCount: next.excludeCidrs.length,
       domainCount: next.directDomains.length,

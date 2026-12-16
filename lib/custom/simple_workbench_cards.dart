@@ -429,13 +429,16 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                       children: <Widget>[
                                         _txt(
                                           c,
-                                          switch (st.fbMode) {
-                                            FallbackMode.direct => '全局直连兜底',
-                                            FallbackMode.overseas =>
-                                              '海外代理 · ${_cleanRegName(st.reg)}',
-                                            FallbackMode.proxy =>
-                                              '默认出口 · ${_cleanRegName(st.reg)}',
-                                          },
+                                          _FB.splitTunnel.enabled
+                                              ? '内网穿透 · 仅白名单'
+                                              : switch (st.fbMode) {
+                                                  FallbackMode.direct =>
+                                                    '全局直连兜底',
+                                                  FallbackMode.overseas =>
+                                                    '海外代理 · ${_cleanRegName(st.reg)}',
+                                                  FallbackMode.proxy =>
+                                                    '默认出口 · ${_cleanRegName(st.reg)}',
+                                                },
                                           cap: true,
                                           b: true,
                                         ),
@@ -632,13 +635,17 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                           glyph: AppGlyphs.vpn,
                           label: 'TUN',
                           onTap: () {
+                            if (_FB.splitTunnel.usesDesktopPortOnly && !tunOn) {
+                              ntf.setTun(true);
+                              return;
+                            }
                             ntf.setTun(!tunOn);
                             _showBottomToast(
                               !tunOn ? 'TUN 网卡接管已开启' : 'TUN 网卡接管已关闭',
                               !tunOn ? 'success' : 'info',
                             );
                           },
-                          active: tunOn,
+                          active: tunOn && !_FB.splitTunnel.usesDesktopPortOnly,
                           activeColor: _cP,
                           stacked: true,
                           height: 58,
@@ -650,13 +657,17 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                           glyph: AppGlyphs.shuffle,
                           label: '系统代理',
                           onTap: () {
+                            if (_FB.splitTunnel.usesDesktopPortOnly && !sysPx) {
+                              ntf.setSysProxy(true);
+                              return;
+                            }
                             ntf.setSysProxy(!sysPx);
                             _showBottomToast(
                               !sysPx ? '系统代理已开启' : '系统代理已关闭',
                               !sysPx ? 'success' : 'info',
                             );
                           },
-                          active: sysPx,
+                          active: sysPx && !_FB.splitTunnel.usesDesktopPortOnly,
                           activeColor: _cD,
                           stacked: true,
                           height: 58,
@@ -840,21 +851,30 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                       children: <Widget>[
                         DecoratedBox(
                           decoration: _rBox(
-                            _cD.withValues(alpha: dk ? 0.16 : 0.10),
+                            (_FB.splitTunnel.enabled ? _cP : _cD).withValues(
+                              alpha: dk ? 0.16 : 0.10,
+                            ),
                             10,
                           ),
                           child: SizedBox.square(
                             dimension: 28,
                             child: Center(
                               child: GlyphIcon(
-                                AppGlyphs.proxies,
+                                _FB.splitTunnel.enabled
+                                    ? AppGlyphs.split
+                                    : AppGlyphs.proxies,
                                 size: 15.5,
-                                color: dk ? _cD : _cB,
+                                color: _FB.splitTunnel.enabled
+                                    ? _cP
+                                    : (dk ? _cD : _cB),
                               ),
                             ),
                           ),
                         ),
-                        Text('默认出口', style: _sSb(c)),
+                        Text(
+                          _FB.splitTunnel.enabled ? '内网穿透模式' : '默认出口',
+                          style: _sSb(c),
+                        ),
                       ],
                     ),
                     Row(
@@ -872,145 +892,337 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                 _setSect = 'sys';
                               });
                             },
-                            child: _badge(c, '隧道分离', _cP, dot: true),
+                            child: _badge(c, '仅白名单 · 其余不代理', _cP, dot: true),
+                          )
+                        else
+                          _badge(
+                            c,
+                            switch (st.fbMode) {
+                              FallbackMode.direct => '全局直连',
+                              FallbackMode.overseas => '海外代理 · ${st.reg}',
+                              FallbackMode.proxy =>
+                                '${st.reg} · ${_cleanRegName(st.reg)}',
+                            },
+                            isDirect ? _cN : _cB,
+                            dot: true,
                           ),
-                        _badge(
-                          c,
-                          switch (st.fbMode) {
-                            FallbackMode.direct => '全局直连',
-                            FallbackMode.overseas => '海外代理 · ${st.reg}',
-                            FallbackMode.proxy =>
-                              '${st.reg} · ${_cleanRegName(st.reg)}',
-                          },
-                          isDirect ? _cN : _cB,
-                          dot: true,
-                        ),
                       ],
                     ),
                   ],
                 ),
-                _SlidingModeSwitch(
-                  mode: st.fbMode,
-                  onSelect: (m) => unawaited(ntf.setFbMode(m)),
-                ),
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 240),
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment.topCenter,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    child: isDirect
-                        ? DecoratedBox(
-                            key: const ValueKey<String>('mode_direct'),
-                            decoration: _blockDeco(c, r: 20),
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Row(
-                                spacing: 12,
-                                children: <Widget>[
-                                  DecoratedBox(
-                                    decoration: _rBox(
-                                      _cD.withValues(alpha: dk ? 0.16 : 0.10),
-                                      14,
+                () {
+                  final ptCfg = _FB.splitTunnel;
+                  final ptOn = ptCfg.enabled;
+                  final brwCnt = st.browserEnvs.where((b) => b.enabled).length;
+                  final aiCnt = _aiVendors(st).where((v) => v.enabled).length;
+                  final appCnt = st.appRules
+                      .where((w) => w.exit != 'DIRECT')
+                      .length;
+                  final scopedPort = _FB.effectiveScopedPort(_gRef);
+                  final quickTargets = _splitTargets
+                      .where((t) => t.enabled || t.isRunning)
+                      .take(3)
+                      .toList();
+                  return DecoratedBox(
+                    decoration: _rBox(
+                      ptOn
+                          ? _cP.withValues(alpha: dk ? 0.14 : 0.08)
+                          : _blockBg(c),
+                      16,
+                      border: ptOn
+                          ? _cP.withValues(alpha: 0.42)
+                          : _fg(c).withValues(alpha: dk ? 0.08 : 0.06),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: _caS,
+                        spacing: 9,
+                        children: <Widget>[
+                          Row(
+                            spacing: 10,
+                            children: <Widget>[
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: _caS,
+                                  spacing: 2,
+                                  children: <Widget>[
+                                    Text(
+                                      ptOn
+                                          ? '专用内网穿透（iOA / 企业内网安全）'
+                                          : '切换为专用内网穿透模式',
+                                      style: _sC1(
+                                        c,
+                                      ).copyWith(color: ptOn ? _cP : _fg(c)),
                                     ),
-                                    child: SizedBox.square(
-                                      dimension: 44,
-                                      child: Center(
-                                        child: GlyphIcon(
-                                          AppGlyphs.verified,
-                                          size: 22,
-                                          color: dk ? _cD : _cB,
+                                    _txt(
+                                      c,
+                                      ptOn
+                                          ? (Platform.isAndroid
+                                                ? (ptCfg.androidAppMode ==
+                                                          SplitTunnelAndroidAppMode
+                                                              .proxyOnly
+                                                      ? '无 VPN 纯端口 127.0.0.1:$scopedPort · 其余应用完全不代理'
+                                                      : '仅已启用的浏览器、AI 与指定应用进 VPN，其余直通')
+                                                : 'TUN/系统代理均已关 · 仅下方 3 类白名单走 127.0.0.1:$scopedPort')
+                                          : '只让浏览器、AI 项目和指定软件穿透，其余完全不代理（防断网）',
+                                      cap: true,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              _sw(ptOn, _cP, () {
+                                HapticFeedback.selectionClick();
+                                final nextOn = !ptOn;
+                                final nextCfg = ptCfg.copyWith(
+                                  enabled: nextOn,
+                                  transportMode: (!Platform.isAndroid && nextOn)
+                                      ? SplitTunnelTransportMode.portOnly
+                                      : ptCfg.transportMode,
+                                  androidAppMode:
+                                      (Platform.isAndroid &&
+                                          nextOn &&
+                                          ptCfg.androidAppMode ==
+                                              SplitTunnelAndroidAppMode
+                                                  .excludeDirect)
+                                      ? SplitTunnelAndroidAppMode.aiOnly
+                                      : ptCfg.androidAppMode,
+                                );
+                                unawaited(
+                                  _applySplitTunnel(
+                                    nextCfg,
+                                    onEnableTransition: nextOn,
+                                    onDisableTransition: !nextOn,
+                                    toast: nextOn
+                                        ? '已开启「内网穿透模式」：仅白名单软件走代理，其余全直连'
+                                        : '已关闭内网穿透模式',
+                                    toastKind: nextOn ? 'success' : 'info',
+                                  ),
+                                );
+                              }),
+                            ],
+                          ),
+                          if (ptOn) ...<Widget>[
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: <Widget>[
+                                GestureDetector(
+                                  behavior: _hOp,
+                                  onTap: () => _selectTab(4),
+                                  child: _badge(c, '浏览器 $brwCnt 款', _cD),
+                                ),
+                                GestureDetector(
+                                  behavior: _hOp,
+                                  onTap: () => _selectTab(3),
+                                  child: _badge(c, 'AI 项目 $aiCnt 类', _cB),
+                                ),
+                                GestureDetector(
+                                  behavior: _hOp,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    _upd(() {
+                                      _prevTab = _bTab;
+                                      _bTab = 7;
+                                      _setSect = 'sys';
+                                    });
+                                    unawaited(_refreshSplitTargets());
+                                  },
+                                  child: _badge(
+                                    c,
+                                    '指定软件 $appCnt 个',
+                                    appCnt > 0 ? _cP : _cN,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Wrap(
+                              spacing: 7,
+                              runSpacing: 7,
+                              children: <Widget>[
+                                if (!Platform.isAndroid && !Platform.isIOS)
+                                  _pBtn(
+                                    c,
+                                    '打开 AI 隔离终端',
+                                    () => unawaited(
+                                      _FB.openScopedProxyTerminal(_gRef),
+                                    ),
+                                    glyph: AppGlyphs.code,
+                                    solid: true,
+                                    activeColor: _cP,
+                                    height: 30,
+                                    padding: _ehv(10, 0),
+                                  ),
+                                for (final qt in quickTargets)
+                                  _pBtn(
+                                    c,
+                                    qt.kind == 'browser'
+                                        ? qt.label
+                                        : (qt.isRunning
+                                              ? '重启接入 ${qt.label}'
+                                              : '启动 ${qt.label}'),
+                                    () => unawaited(
+                                      _launchSplitApp(
+                                        qt,
+                                        restartIfRunning:
+                                            qt.kind != 'browser' &&
+                                            qt.isRunning,
+                                      ),
+                                    ),
+                                    glyph: AppGlyphs.openExternal,
+                                    height: 30,
+                                    padding: _ehv(10, 0),
+                                  ),
+                                _pBtn(
+                                  c,
+                                  '配置穿透清单',
+                                  () {
+                                    HapticFeedback.selectionClick();
+                                    _upd(() {
+                                      _prevTab = _bTab;
+                                      _bTab = 7;
+                                      _setSect = 'sys';
+                                    });
+                                    unawaited(_refreshSplitTargets());
+                                  },
+                                  glyph: AppGlyphs.sliders,
+                                  active: true,
+                                  activeColor: _cB,
+                                  height: 30,
+                                  padding: _ehv(10, 0),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                }(),
+                if (!_FB.splitTunnel.enabled) ...<Widget>[
+                  _SlidingModeSwitch(
+                    mode: st.fbMode,
+                    onSelect: (m) => unawaited(ntf.setFbMode(m)),
+                  ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      child: isDirect
+                          ? DecoratedBox(
+                              key: const ValueKey<String>('mode_direct'),
+                              decoration: _blockDeco(c, r: 20),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
+                                  spacing: 12,
+                                  children: <Widget>[
+                                    DecoratedBox(
+                                      decoration: _rBox(
+                                        _cD.withValues(alpha: dk ? 0.16 : 0.10),
+                                        14,
+                                      ),
+                                      child: SizedBox.square(
+                                        dimension: 44,
+                                        child: Center(
+                                          child: GlyphIcon(
+                                            AppGlyphs.verified,
+                                            size: 22,
+                                            color: dk ? _cD : _cB,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: _caS,
-                                      spacing: 3,
-                                      children: <Widget>[
-                                        Text('默认流量直连', style: _sSb(c)),
-                                        _txt(
-                                          c,
-                                          '国家白名单、AI 厂商与锁定浏览器仍走指定出口',
-                                          cap: true,
-                                        ),
-                                      ],
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: _caS,
+                                        spacing: 3,
+                                        children: <Widget>[
+                                          Text('默认流量直连', style: _sSb(c)),
+                                          _txt(
+                                            c,
+                                            '国家白名单、AI 厂商与锁定浏览器仍走指定出口',
+                                            cap: true,
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : Column(
-                            key: ValueKey<String>('mode_${st.fbMode.name}'),
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            spacing: 10,
-                            children: <Widget>[
-                              if (st.fbMode == FallbackMode.overseas)
-                                DecoratedBox(
-                                  decoration: _blockDeco(c, r: 18),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Row(
-                                      spacing: 10,
-                                      children: <Widget>[
-                                        DecoratedBox(
-                                          decoration: _rBox(
-                                            _cB.withValues(
-                                              alpha: dk ? 0.18 : 0.11,
-                                            ),
-                                            12,
-                                          ),
-                                          child: SizedBox.square(
-                                            dimension: 38,
-                                            child: Center(
-                                              child: GlyphIcon(
-                                                AppGlyphs.language,
-                                                size: 19,
-                                                color: dk ? _cD : _cB,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: _caS,
-                                            spacing: 2,
-                                            children: <Widget>[
-                                              Text(
-                                                '仅非中国大陆走代理出口',
-                                                style: _sC1(c),
-                                              ),
-                                              _txt(
-                                                c,
-                                                '中国大陆与局域网保持直连，海外请求走下方所选出口（${_cleanRegName(st.reg)}）',
-                                                cap: true,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
+                                  ],
                                 ),
-                              if (gridRows.isEmpty)
-                                DecoratedBox(
-                                  decoration: _blockDeco(c, r: 20),
-                                  child: SizedBox(
-                                    height: 72,
-                                    width: double.infinity,
-                                    child: Center(
-                                      child: _txt(c, '暂无可用国家节点', cap: true),
+                              ),
+                            )
+                          : Column(
+                              key: ValueKey<String>('mode_${st.fbMode.name}'),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 10,
+                              children: <Widget>[
+                                if (st.fbMode == FallbackMode.overseas)
+                                  DecoratedBox(
+                                    decoration: _blockDeco(c, r: 18),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(12),
+                                      child: Row(
+                                        spacing: 10,
+                                        children: <Widget>[
+                                          DecoratedBox(
+                                            decoration: _rBox(
+                                              _cB.withValues(
+                                                alpha: dk ? 0.18 : 0.11,
+                                              ),
+                                              12,
+                                            ),
+                                            child: SizedBox.square(
+                                              dimension: 38,
+                                              child: Center(
+                                                child: GlyphIcon(
+                                                  AppGlyphs.language,
+                                                  size: 19,
+                                                  color: dk ? _cD : _cB,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: _caS,
+                                              spacing: 2,
+                                              children: <Widget>[
+                                                Text(
+                                                  '仅非中国大陆走代理出口',
+                                                  style: _sC1(c),
+                                                ),
+                                                _txt(
+                                                  c,
+                                                  '中国大陆与局域网保持直连，海外请求走下方所选出口（${_cleanRegName(st.reg)}）',
+                                                  cap: true,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                )
-                              else
-                                Column(spacing: 8, children: gridRows),
-                            ],
-                          ),
+                                if (gridRows.isEmpty)
+                                  DecoratedBox(
+                                    decoration: _blockDeco(c, r: 20),
+                                    child: SizedBox(
+                                      height: 72,
+                                      width: double.infinity,
+                                      child: Center(
+                                        child: _txt(c, '暂无可用国家节点', cap: true),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Column(spacing: 8, children: gridRows),
+                              ],
+                            ),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
             Row(
@@ -3679,6 +3891,14 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
     final expanded = !_foldedV.contains(v.id);
     final accent = Color(v.colVal);
     final regCodes = _cfgRegs(st, v.defEx);
+    final vendorTargets = isDesktop
+        ? _splitTargets
+              .where((t) => t.kind == 'vendor' && t.ownerId == v.id)
+              .toList()
+        : const <SplitLaunchTarget>[];
+    final vendorTarget =
+        vendorTargets.where((t) => t.isRunning).firstOrNull ??
+        vendorTargets.firstOrNull;
     final appRows =
         <
           ({
@@ -3796,6 +4016,22 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                     mainAxisSize: MainAxisSize.min,
                     spacing: 6,
                     children: <Widget>[
+                      if (vendorTarget != null)
+                        _pBtn(
+                          c,
+                          vendorTarget.isRunning ? '重启接入' : '启动',
+                          () => unawaited(
+                            _launchSplitApp(
+                              vendorTarget,
+                              restartIfRunning: vendorTarget.isRunning,
+                            ),
+                          ),
+                          glyph: AppGlyphs.openExternal,
+                          solid: vendorTarget.isRunning,
+                          activeColor: vendorTarget.isRunning ? _cW : _cP,
+                          height: 36,
+                          padding: _ehv(10, 0),
+                        ),
                       _exPill(
                         c,
                         st,
@@ -3964,6 +4200,11 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
         : regCodes.first;
     Widget browserCard(BrowserEnvSpec b) {
       final accent = Color(b.colVal);
+      final isoTarget = isDesktop
+          ? _splitTargets
+                .where((t) => t.kind == 'browser' && t.id == b.id)
+                .firstOrNull
+          : null;
       return DecoratedBox(
         decoration: _cardDeco(
           c,
@@ -4005,6 +4246,15 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                     ],
                   ),
                 ),
+                if (isoTarget != null)
+                  _pBtn(
+                    c,
+                    '隔离',
+                    () => unawaited(_launchSplitApp(isoTarget)),
+                    glyph: AppGlyphs.openExternal,
+                    height: 30,
+                    padding: _ehv(9, 0),
+                  ),
                 _exPill(
                   c,
                   st,

@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:blue_clash/custom/blue_split_tunnel.dart';
 import 'package:blue_clash/custom/blueclash_bridge.dart';
 import 'package:blue_clash/enum/enum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,7 +57,7 @@ rules:
     expect(res.ok, isTrue);
     expect(res.suggestsOverseas, isTrue);
     expect(res.config.enabled, isTrue);
-    expect(res.config.transportMode, SplitTunnelTransportMode.pac);
+    expect(res.config.transportMode, SplitTunnelTransportMode.portOnly);
     expect(res.config.tunStack, 'mixed');
     expect(res.config.resolvedTunStack, TunStack.mixed);
     expect(res.config.tunMtu, 1500);
@@ -147,8 +146,10 @@ rules:
       final dnsNonTun = cfgFallback.buildDnsConfig(forTun: false);
       expect(
         dnsNonTun['nameserver'],
-        containsAll(<String>['10.20.30.1', 'system://', '223.5.5.5']),
+        containsAll(<String>['10.20.30.1', '10.20.30.2', 'system://']),
       );
+      expect(dnsNonTun['nameserver'], isNot(contains('223.5.5.5')));
+      expect(dnsNonTun['nameserver'], isNot(contains('119.29.29.29')));
 
       final dnsStrict = cfgFallback
           .copyWith(dnsFallback: false)
@@ -165,7 +166,7 @@ rules:
   );
 
   test(
-    'non-TUN PAC mode disables TUN in applyCfg and generates valid JS PAC routing',
+    'non-TUN PAC mode disables TUN, injects bc-scoped listener, and generates valid JS PAC routing',
     () {
       BlueClashBridge.splitTunnel = const SplitTunnelConfig(
         enabled: true,
@@ -194,9 +195,19 @@ rules:
             'port': 443,
           },
         ],
-      });
+      }, mixedPort: 7890);
 
       expect((out['tun'] as Map)['enable'], isFalse);
+      final listeners = (out['listeners'] as List).cast<Map<String, dynamic>>();
+      expect(
+        listeners.any(
+          (l) =>
+              l['name'] == SplitTunnelConfig.scopedListenerName &&
+              l['port'] == 7891 &&
+              l['type'] == 'mixed',
+        ),
+        isTrue,
+      );
       final dns = out['dns'] as Map<String, dynamic>;
       expect(dns.containsKey('fallback'), isFalse);
 
@@ -217,6 +228,7 @@ $pacAi
 const assert = (cond, msg) => { if (!cond) { console.error(msg); process.exit(1); } };
 assert(FindProxyForURL('', 'localhost') === 'DIRECT', 'localhost');
 assert(FindProxyForURL('', 'intranet') === 'DIRECT', 'plain host');
+assert(FindProxyForURL('', 'svc.internal') === 'DIRECT', 'internal suffix');
 assert(FindProxyForURL('', 'oa.corp.example.com') === 'DIRECT', 'corp subdomain');
 assert(FindProxyForURL('', '9.134.10.2') === 'DIRECT', 'corp CIDR 9/8');
 assert(FindProxyForURL('', '100.12.2.5') === 'DIRECT', 'corp CIDR 100.12/22');
@@ -293,14 +305,14 @@ assert(FindProxyForURL('', 'www.baidu.com') === 'DIRECT', 'non-ai direct in aiOn
 
       expect(iCorpCidr, greaterThanOrEqualTo(0));
       expect(iCorpDom, greaterThan(iCorpCidr));
-      expect(iAiDom, greaterThan(iCorpDom));
+      expect(iGeoCnIp, greaterThan(iCorpDom));
+      expect(iAiDom, greaterThan(iGeoCnIp));
       expect(iGeoNonCn, greaterThan(iAiDom));
-      expect(iGeoCnIp, greaterThan(iGeoNonCn));
     },
   );
 
   test(
-    'round-trips JSON, migrates v3.0.12 to safe non-TUN PAC, and builds CLI env commands',
+    'round-trips JSON, migrates v1 pac/tun configs to portOnly passthrough, and builds CLI env commands',
     () {
       const orig = SplitTunnelConfig(
         enabled: true,
@@ -324,12 +336,22 @@ assert(FindProxyForURL('', 'www.baidu.com') === 'DIRECT', 'non-ai direct in aiOn
       expect(restored.usesAndroidVpn, isFalse);
       expect(restored.androidAppMode, SplitTunnelAndroidAppMode.proxyOnly);
 
-      final migrated = SplitTunnelConfig.fromJson(<String, dynamic>{
+      final migratedPac = SplitTunnelConfig.fromJson(<String, dynamic>{
         'enabled': true,
+        'transportMode': 'pac',
+        'pacScope': 'excludeIntranet',
         'tunStack': 'mixed',
       });
-      expect(migrated.transportMode, SplitTunnelTransportMode.pac);
-      expect(migrated.androidAppMode, SplitTunnelAndroidAppMode.aiOnly);
+      expect(migratedPac.transportMode, SplitTunnelTransportMode.portOnly);
+      expect(migratedPac.pacScope, SplitTunnelPacScope.aiOnly);
+      expect(migratedPac.androidAppMode, SplitTunnelAndroidAppMode.aiOnly);
+
+      final migratedTun = SplitTunnelConfig.fromJson(<String, dynamic>{
+        'schemaVer': 1,
+        'enabled': true,
+        'transportMode': 'tun',
+      });
+      expect(migratedTun.transportMode, SplitTunnelTransportMode.portOnly);
 
       final winCmd = orig.buildCliEnvCommand(port: 7890, isWindows: true);
       expect(winCmd, contains(r'$env:HTTPS_PROXY="http://127.0.0.1:7890"'));
@@ -343,6 +365,258 @@ assert(FindProxyForURL('', 'www.baidu.com') === 'DIRECT', 'non-ai direct in aiOn
       final pkgs = BlueClashBridge.androidAiWhitelistPackages();
       expect(pkgs, contains('com.openai.chatgpt'));
       expect(pkgs, contains('com.anthropic.claude'));
+    },
+  );
+
+  test(
+    'prunes poisoned IME/VCS/global-CLI companions while preserving IDE runtimes',
+    () {
+      final prevCompanions = BlueClashBridge.companions;
+      final prevCount = BlueClashBridge.lastSanitizedPoisonCount;
+      addTearDown(() {
+        BlueClashBridge.companions = prevCompanions;
+        BlueClashBridge.lastSanitizedPoisonCount = prevCount;
+      });
+
+      BlueClashBridge.companions = <CompanionRule>[
+        (
+          id: 'c1',
+          exe: 'QQPYCloud.exe',
+          exePath: r'C:\Program Files (x86)\Tencent\QQPinyin\QQPYCloud.exe',
+          dir: r'C:\Program Files (x86)\Tencent\QQPinyin',
+          ownerKind: 'vendor',
+          ownerId: 'aiide',
+          rootExe: 'Cursor.exe',
+          chain: 'Cursor.exe -> QQPYCloud.exe',
+          enabled: true,
+        ),
+        (
+          id: 'c2',
+          exe: 'svn.exe',
+          exePath: r'C:\Program Files\TortoiseSVN\bin\svn.exe',
+          dir: r'C:\Program Files\TortoiseSVN',
+          ownerKind: 'vendor',
+          ownerId: 'google',
+          rootExe: 'language_server.exe',
+          chain: 'language_server.exe -> svn.exe',
+          enabled: true,
+        ),
+        (
+          id: 'c3',
+          exe: 'git.exe',
+          exePath: r'C:\Program Files\Git\cmd\git.exe',
+          dir: '',
+          ownerKind: 'vendor',
+          ownerId: 'openai',
+          rootExe: 'ChatGPT.exe',
+          chain: 'ChatGPT.exe -> git.exe',
+          enabled: true,
+        ),
+        (
+          id: 'c4',
+          exe: 'node.exe',
+          exePath:
+              r'C:\Users\alice\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe',
+          dir: '',
+          ownerKind: 'vendor',
+          ownerId: 'openai',
+          rootExe: 'ChatGPT.exe',
+          chain: 'ChatGPT.exe -> node.exe',
+          enabled: true,
+        ),
+      ];
+
+      expect(BlueClashBridge.sanitizeLoadedSplitState(), isTrue);
+      expect(BlueClashBridge.companions.length, 1);
+      expect(BlueClashBridge.companions.first.id, 'c4');
+      expect(
+        BlueClashBridge.isCorpIoaProcess(
+          r'C:\Program Files (x86)\iOA\iOABiz.exe',
+        ),
+        isTrue,
+      );
+      expect(BlueClashBridge.isCorpIoaProcess('Cursor.exe'), isFalse);
+    },
+  );
+
+  test(
+    'direct fallback with portOnly places private/CN before process rules and bc-scoped before MATCH',
+    () {
+      BlueClashBridge.fallbackMode = FallbackMode.direct;
+      BlueClashBridge.splitTunnel = const SplitTunnelConfig(
+        enabled: true,
+        transportMode: SplitTunnelTransportMode.portOnly,
+        excludeCidrs: <String>[
+          ...SplitTunnelConfig.defaultExcludeCidrs,
+          '9.0.0.0/8',
+        ],
+        directDomains: <String>['woa.com'],
+      );
+
+      final rules = BlueClashBridge.simpleRules();
+      final iPrivate = rules.indexOf('GEOSITE,private,DIRECT');
+      final iCn = rules.indexOf('GEOSITE,cn,DIRECT');
+      final iProc = rules.indexWhere(
+        (r) => r.startsWith('PROCESS-NAME,Antigravity'),
+      );
+      final iScoped = rules.indexOf(
+        'IN-NAME,${SplitTunnelConfig.scopedListenerName},${BlueClashBridge.hubGroup}',
+      );
+      final iMatch = rules.lastIndexOf('MATCH,DIRECT');
+
+      expect(iPrivate, greaterThanOrEqualTo(0));
+      expect(iCn, greaterThan(iPrivate));
+      expect(iProc, greaterThan(iCn));
+      expect(iScoped, greaterThan(iProc));
+      expect(iMatch, greaterThan(iScoped));
+    },
+  );
+
+  test(
+    'builds isolated browser args, process env, and launcher scripts safely',
+    () {
+      const cfg = SplitTunnelConfig(
+        enabled: true,
+        transportMode: SplitTunnelTransportMode.portOnly,
+        excludeCidrs: <String>[
+          ...SplitTunnelConfig.defaultExcludeCidrs,
+          '9.0.0.0/8',
+          '30.0.0.0/8',
+        ],
+        directDomains: <String>['woa.com'],
+      );
+
+      final env = cfg.buildScopedProcessEnv(port: 7891);
+      expect(env['HTTP_PROXY'], 'http://127.0.0.1:7891');
+      expect(env['https_proxy'], 'http://127.0.0.1:7891');
+      expect(env['ALL_PROXY'], 'socks5://127.0.0.1:7891');
+      expect(env['NO_PROXY'], contains('9.0.0.0/8'));
+      expect(env['NO_PROXY'], contains('.woa.com'));
+      expect(env['NO_PROXY'], contains('.internal'));
+
+      final chromeArgs = cfg.buildScopedLaunchArgs(
+        exeOrId: 'chrome.exe',
+        port: 7891,
+        isolatedProfileDir: r'C:\Users\alice\AppData\Roaming\isolated\chrome',
+      );
+      expect(
+        chromeArgs,
+        contains(
+          r'--user-data-dir=C:\Users\alice\AppData\Roaming\isolated\chrome',
+        ),
+      );
+      expect(chromeArgs, contains('--proxy-server=http://127.0.0.1:7891'));
+      expect(
+        chromeArgs.any(
+          (a) =>
+              a.startsWith('--proxy-bypass-list=') && a.contains('*.woa.com'),
+        ),
+        isTrue,
+      );
+
+      final fxArgs = cfg.buildScopedLaunchArgs(
+        exeOrId: 'firefox.exe',
+        port: 7891,
+        isolatedProfileDir: '/tmp/fx',
+      );
+      expect(fxArgs, equals(<String>['-profile', '/tmp/fx', '-no-remote']));
+      expect(
+        cfg.buildFirefoxIsolatedUserJs(7891),
+        contains('user_pref("network.proxy.http_port", 7891);'),
+      );
+
+      final winBat = cfg.buildIsolatedLauncherScript(
+        isWindows: true,
+        isMacOS: false,
+        label: 'Antigravity',
+        exePath:
+            r'C:\Users\alice\AppData\Local\Programs\Antigravity\Antigravity.exe',
+        port: 7891,
+      );
+      expect(winBat, contains('set "HTTP_PROXY=http://127.0.0.1:7891"'));
+      expect(winBat, contains('--proxy-server=http://127.0.0.1:7891'));
+      expect(
+        cfg.buildIsolatedLauncherScript(
+          isWindows: true,
+          isMacOS: false,
+          label: 'Bad',
+          exePath: r'\\attacker\share\evil.exe',
+          port: 7891,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'desktop portOnly passthrough scopes AI domains to bc-scoped and isolates disabled categories',
+    () {
+      final prevVendors = BlueClashBridge.vendors;
+      final prevBrowsers = BlueClashBridge.browserEnvs;
+      final prevAppRules = BlueClashBridge.appRules;
+      addTearDown(() {
+        BlueClashBridge.vendors = prevVendors;
+        BlueClashBridge.browserEnvs = prevBrowsers;
+        BlueClashBridge.appRules = prevAppRules;
+      });
+
+      const def = SplitTunnelConfig();
+      expect(def.transportMode, SplitTunnelTransportMode.portOnly);
+      expect(def.androidAppMode, SplitTunnelAndroidAppMode.aiOnly);
+      expect(def.usesDesktopPortOnly, isFalse);
+      expect(const SplitTunnelConfig(enabled: true).toJson()['schemaVer'], 2);
+
+      BlueClashBridge.fallbackMode = FallbackMode.direct;
+      BlueClashBridge.splitTunnel = const SplitTunnelConfig(enabled: true);
+      expect(BlueClashBridge.splitTunnel.usesDesktopPortOnly, isTrue);
+
+      BlueClashBridge.appRules = const <AppRuleEntry>[
+        (
+          id: 'exe:mytool.exe',
+          label: 'MyTool',
+          exe: 'mytool.exe',
+          dir: '',
+          pkg: '',
+          exit: 'US',
+        ),
+      ];
+
+      final rules = BlueClashBridge.simpleRules();
+      expect(
+        rules,
+        isNot(contains('DOMAIN,github.com,${BlueClashBridge.hubGroup}')),
+      );
+      expect(
+        rules.any((r) => r.startsWith('DOMAIN-SUFFIX,openai.com,')),
+        isFalse,
+      );
+      expect(
+        rules.any(
+          (r) => r.startsWith(
+            'AND,((IN-NAME,${SplitTunnelConfig.scopedListenerName}),(DOMAIN-SUFFIX,openai.com))',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        rules.any((r) => r.startsWith('PROCESS-NAME,mytool.exe,')),
+        isTrue,
+      );
+      final iGeoCn = rules.indexOf('GEOIP,CN,DIRECT,no-resolve');
+      final iScoped = rules.indexOf(
+        'IN-NAME,${SplitTunnelConfig.scopedListenerName},${BlueClashBridge.hubGroup}',
+      );
+      expect(iGeoCn, greaterThanOrEqualTo(0));
+      expect(iScoped, greaterThan(iGeoCn));
+      expect(rules.last, 'MATCH,DIRECT');
+
+      BlueClashBridge.vendors = const <VendorSpec>[];
+      BlueClashBridge.browserEnvs = const <BrowserEnvSpec>[];
+      BlueClashBridge.appRules = const <AppRuleEntry>[];
+      final emptyRules = BlueClashBridge.simpleRules();
+      expect(emptyRules.any((r) => r.startsWith('PROCESS-NAME,')), isFalse);
+      expect(emptyRules.any((r) => r.startsWith('AND,((IN-NAME,')), isFalse);
+      expect(emptyRules.last, 'MATCH,DIRECT');
     },
   );
 }

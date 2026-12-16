@@ -4012,12 +4012,13 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
     String toastKind = 'success',
   }) async {
     _upd(() => _stErr = '');
-    await _FB.applySplitTunnelConfig(
-      _gRef,
-      next,
-      onEnableTransition: onEnableTransition,
-      onDisableTransition: onDisableTransition,
-    );
+    await ref
+        .read(guardianProvider.notifier)
+        .applySplitTunnel(
+          next,
+          onEnableTransition: onEnableTransition,
+          onDisableTransition: onDisableTransition,
+        );
     if (!mounted) return;
     _upd(() {});
     if (toast != null && toast.isNotEmpty) {
@@ -4274,9 +4275,86 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
     ],
   );
 
+  Future<void> _refreshSplitTargets({bool toast = false}) async {
+    if (Platform.isAndroid || Platform.isIOS || _splitTargetsBusy) return;
+    _upd(() => _splitTargetsBusy = true);
+    try {
+      final list = await _FB.discoverDesktopSplitTargets();
+      if (!mounted) return;
+      _upd(() {
+        _splitTargets = list;
+        _splitTargetsBusy = false;
+      });
+      if (toast) {
+        _showBottomToast(
+          '已扫描本机 ${list.length} 个可隔离代理应用${_FB.lastDetectedIoaRunning ? "（检测到 iOA）" : ""}',
+          'success',
+        );
+      }
+    } catch (_) {
+      if (mounted) _upd(() => _splitTargetsBusy = false);
+    }
+  }
+
+  Future<void> _launchSplitApp(
+    SplitLaunchTarget target, {
+    bool restartIfRunning = false,
+  }) async {
+    unawaited(HapticFeedback.selectionClick());
+    final ntf = ref.read(guardianProvider.notifier);
+    if (!Platform.isAndroid && !_FB.splitTunnel.enabled) {
+      await _applySplitTunnel(
+        _FB.splitTunnel.copyWith(
+          enabled: true,
+          transportMode: SplitTunnelTransportMode.portOnly,
+        ),
+        onEnableTransition: true,
+      );
+    }
+    if (target.kind == 'browser') {
+      final b = _FB.browserEnvs
+          .where((e) => e.id == target.ownerId || e.id == target.id)
+          .firstOrNull;
+      if (b != null && !b.enabled) {
+        await ntf.togBrowserEnv(b.id);
+      }
+    } else if (target.kind == 'vendor') {
+      final v = _FB.vendors.where((e) => e.id == target.ownerId).firstOrNull;
+      if (v != null && !v.enabled) {
+        await ntf.togVEn(v.id);
+      }
+    }
+    final res = await _FB.launchSplitTarget(
+      _gRef,
+      target,
+      restartIfRunning: restartIfRunning,
+    );
+    if (!mounted) return;
+    if (!res.ok && res.msg.isNotEmpty) {
+      _showBottomToast(res.msg, 'error');
+    } else if (res.ok && res.msg.isNotEmpty) {
+      _showBottomToast(res.msg, 'success');
+    }
+    await _refreshSplitTargets();
+  }
+
+  Future<void> _pickAndAddSplitApp() async {
+    unawaited(HapticFeedback.selectionClick());
+    final ntf = ref.read(guardianProvider.notifier);
+    final res = await _FB.pickAndRegisterSplitApp(_gRef, exitCode: _FB.regCode);
+    if (!mounted) return;
+    if (!res.ok) {
+      if (res.msg.isNotEmpty) _showBottomToast(res.msg, 'error');
+      return;
+    }
+    ntf.syncAppsState();
+    _showBottomToast(res.msg, 'success');
+    await _refreshSplitTargets();
+  }
+
   Future<void> _copySplitTunnelCliCmd() async {
     unawaited(HapticFeedback.selectionClick());
-    final port = _FB.readMixedPort(_gRef);
+    final port = _FB.effectiveScopedPort(_gRef);
     final cmd = Platform.isAndroid
         ? '127.0.0.1:$port'
         : _FB.splitTunnel.buildCliEnvCommand(
@@ -4288,12 +4366,14 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
     _showBottomToast(
       Platform.isAndroid
           ? '已复制本地代理地址 127.0.0.1:$port'
-          : '已复制 AI 终端/IDE 环境变量（含 NO_PROXY 内网排除）',
+          : '已复制 AI 终端环境变量 (127.0.0.1:$port · 含内网排除)',
       'success',
     );
   }
 
   Widget _splitTunnelCard(BuildContext c, WidgetRef tRef, bool run) {
+    final gs = tRef.read(guardianProvider);
+    final ntf = ref.read(guardianProvider.notifier);
     final st = _FB.splitTunnel;
     final dk = _isDk(c);
     final vpnNeedsRestart = _FB.watchAndroidVpnNeedsRestart(tRef);
@@ -4301,9 +4381,14 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
     final aiPkgCount = _FB.androidAiWhitelistPackages().length;
     final aiDomainCount = _FB.activeAiPacDomains().length;
     final mixedPort = _FB.readMixedPort(_gRef);
+    final scopedPort = _FB.effectiveScopedPort(_gRef);
     final aiOnly = st.androidAppMode == SplitTunnelAndroidAppMode.aiOnly;
     final androidProxyOnly =
         st.androidAppMode == SplitTunnelAndroidAppMode.proxyOnly;
+    final enabledBrowsers = gs.browserEnvs.where((b) => b.enabled).toList();
+    final enabledVendors = gs.vendors.where((v) => v.enabled).toList();
+    final proxiedApps = gs.appRules.where((w) => w.exit != 'DIRECT').toList();
+    final regCodes = _cfgRegs(gs);
 
     Widget optionPill({
       required String label,
@@ -4339,49 +4424,64 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
       );
     }
 
+    SplitTunnelConfig passthroughConfigFor(bool enable) => st.copyWith(
+      enabled: enable,
+      transportMode: (!Platform.isAndroid && enable)
+          ? SplitTunnelTransportMode.portOnly
+          : st.transportMode,
+      androidAppMode:
+          (Platform.isAndroid &&
+              enable &&
+              st.androidAppMode == SplitTunnelAndroidAppMode.excludeDirect)
+          ? SplitTunnelAndroidAppMode.aiOnly
+          : st.androidAppMode,
+    );
+
     return DecoratedBox(
       decoration: _cardDeco(c),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 11,
+          spacing: 12,
           children: <Widget>[
             Row(
               mainAxisAlignment: _mSB,
               spacing: 8,
               children: <Widget>[
                 Flexible(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Wrap(
                     spacing: 7,
+                    runSpacing: 5,
+                    crossAxisAlignment: _wC,
                     children: <Widget>[
                       GlyphIcon(
                         AppGlyphs.split,
                         size: 17,
                         color: st.enabled ? _cP : _cB,
                       ),
-                      Flexible(
-                        child: Text(
-                          '隧道分离（企业 / 内网兼容）',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: _sSb(c),
-                        ),
-                      ),
+                      Text('专用内网穿透模式', style: _sSb(c)),
                       _badge(
                         c,
-                        st.enabled ? '已启用' : '未开启',
+                        st.enabled ? '已开启 · 仅白名单穿透' : '未开启',
                         st.enabled ? _cP : _cN,
                         dot: st.enabled,
                       ),
+                      if (!Platform.isAndroid && _FB.lastDetectedIoaRunning)
+                        _badge(c, '已兼容 iOA · 零全局干扰', _cW),
+                      if (_FB.lastSanitizedPoisonCount > 0)
+                        _badge(
+                          c,
+                          '已清理 ${_FB.lastSanitizedPoisonCount} 条误学规则',
+                          _cB,
+                        ),
                     ],
                   ),
                 ),
                 _sw(st.enabled, _cP, () {
                   HapticFeedback.selectionClick();
                   final nextOn = !st.enabled;
-                  final nextCfg = st.copyWith(enabled: nextOn);
+                  final nextCfg = passthroughConfigFor(nextOn);
                   unawaited(
                     _applySplitTunnel(
                       nextCfg,
@@ -4389,9 +4489,9 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                       onDisableTransition: !nextOn,
                       toast: nextOn
                           ? (Platform.isAndroid && run
-                                ? '已启用隧道分离，请点击「重启 VPN」切换生效'
-                                : '已启用：${nextCfg.summaryText(isAndroid: Platform.isAndroid, port: mixedPort)}')
-                          : '已关闭隧道分离',
+                                ? '已开启内网穿透，请点击「重启 VPN」切换生效'
+                                : '已开启专用内网穿透：仅下列 3 类白名单走代理，其余完全不代理')
+                          : '已关闭专用内网穿透模式',
                       toastKind: nextOn ? 'success' : 'info',
                     ),
                   );
@@ -4400,211 +4500,610 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
             ),
             _txt(
               c,
-              st.enabled
-                  ? st.summaryText(
-                      isAndroid: Platform.isAndroid,
-                      port: mixedPort,
-                    )
-                  : '推荐「非 TUN · PAC 分流」或「纯本地端口」，不抢公司 VPN / iOA 网卡与系统 DNS，彻底避免全局断网。',
+              Platform.isAndroid
+                  ? '只让下面勾选的「工具浏览器」「AI 项目」和「指定软件」走代理，企业内部应用、网银与其余所有流量 100% 不经过代理。'
+                  : '系统代理与 TUN 均锁定关闭：只有下面勾选的「工具浏览器」「AI 项目」和「指定软件」经 127.0.0.1:$scopedPort 穿透，iOA / 企业微信 / 内网 / 日常软件 100% 不代理。',
               cap: true,
             ),
             DecoratedBox(
-              decoration: _blockDeco(c, r: 14),
+              decoration: _blockDeco(c, r: 15),
               child: Padding(
-                padding: const EdgeInsets.all(11),
+                padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 8,
+                  spacing: 9,
                   children: <Widget>[
-                    Text(
-                      Platform.isAndroid ? '工作模式（Android）' : '工作模式（桌面端）',
-                      style: _sC2(c).copyWith(color: _mu(c)),
+                    Row(
+                      mainAxisAlignment: _mSB,
+                      spacing: 8,
+                      children: <Widget>[
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: <Widget>[
+                              GlyphIcon(
+                                AppGlyphs.openExternal,
+                                size: 15,
+                                color: _cD,
+                              ),
+                              Flexible(
+                                child: Text('1. 工具里的浏览器', style: _sC1(c)),
+                              ),
+                              _badge(
+                                c,
+                                '${enabledBrowsers.length}/${gs.browserEnvs.length}',
+                                enabledBrowsers.isEmpty ? _cN : _cD,
+                              ),
+                            ],
+                          ),
+                        ),
+                        _pBtn(
+                          c,
+                          '管理浏览器',
+                          () => _selectTab(4),
+                          height: 28,
+                          padding: _ehv(9, 0),
+                        ),
+                      ],
                     ),
-                    if (!Platform.isAndroid) ...<Widget>[
-                      Wrap(
-                        spacing: 7,
-                        runSpacing: 7,
-                        children: <Widget>[
-                          optionPill(
-                            label: '非 TUN · PAC 分流 (推荐防断网)',
-                            active:
-                                st.transportMode ==
-                                SplitTunnelTransportMode.pac,
-                            tone: _cP,
-                            onTap: () => unawaited(
-                              _applySplitTunnel(
-                                st.copyWith(
-                                  transportMode: SplitTunnelTransportMode.pac,
-                                ),
-                                toast: '已切为非 TUN PAC 分流（关闭 TUN，不冲突公司 VPN）',
+                    if (gs.browserEnvs.isEmpty)
+                      _txt(c, '尚未配置浏览器环境，可在「浏览器」页签添加。', cap: true)
+                    else
+                      for (final b in gs.browserEnvs)
+                        () {
+                          final bTarget = !Platform.isAndroid
+                              ? _splitTargets
+                                    .where(
+                                      (t) =>
+                                          t.kind == 'browser' &&
+                                          (t.id == b.id || t.ownerId == b.id),
+                                    )
+                                    .firstOrNull
+                              : null;
+                          return DecoratedBox(
+                            decoration: _rBox(
+                              _skBg(c, SurfaceLevel.inset),
+                              11,
+                              border: b.enabled
+                                  ? _cD.withValues(alpha: 0.35)
+                                  : null,
+                            ),
+                            child: Padding(
+                              padding: _ehv(10, 7),
+                              child: Row(
+                                spacing: 8,
+                                children: <Widget>[
+                                  DecoratedBox(
+                                    decoration: _rBox(Color(b.colVal), 8),
+                                    child: SizedBox.square(
+                                      dimension: 28,
+                                      child: Center(
+                                        child: Text(
+                                          b.badge,
+                                          style: _sC2(c).copyWith(color: _cWht),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: _caS,
+                                      spacing: 1,
+                                      children: <Widget>[
+                                        Text(
+                                          b.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: _sC2(c),
+                                        ),
+                                        if (b.hint.isNotEmpty)
+                                          Text(
+                                            b.hint,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: _sC2(
+                                              c,
+                                              b: false,
+                                            ).copyWith(color: _mu(c)),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (bTarget != null)
+                                    _pBtn(
+                                      c,
+                                      '隔离打开',
+                                      () => unawaited(_launchSplitApp(bTarget)),
+                                      glyph: AppGlyphs.openExternal,
+                                      solid: true,
+                                      activeColor: _cD,
+                                      height: 28,
+                                      padding: _ehv(9, 0),
+                                    ),
+                                  _exPill(
+                                    c,
+                                    gs,
+                                    b.exit,
+                                    _cfgRegs(gs, b.exit),
+                                    (rc) => unawaited(
+                                      ntf.setBrowserEnvExit(b.id, rc),
+                                    ),
+                                    active: b.enabled,
+                                    activeColor: _cD,
+                                  ),
+                                  _sw(
+                                    b.enabled,
+                                    _cD,
+                                    () => unawaited(ntf.togBrowserEnv(b.id)),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
-                          optionPill(
-                            label: '非 TUN · 纯本地端口 ($mixedPort)',
-                            active:
-                                st.transportMode ==
-                                SplitTunnelTransportMode.portOnly,
-                            tone: _cB,
-                            onTap: () => unawaited(
-                              _applySplitTunnel(
-                                st.copyWith(
-                                  transportMode:
-                                      SplitTunnelTransportMode.portOnly,
-                                ),
-                                toast: '已切为纯本地端口 127.0.0.1:$mixedPort（零侵入系统网络）',
+                          );
+                        }(),
+                  ],
+                ),
+              ),
+            ),
+            DecoratedBox(
+              decoration: _blockDeco(c, r: 15),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 9,
+                  children: <Widget>[
+                    Row(
+                      mainAxisAlignment: _mSB,
+                      spacing: 8,
+                      children: <Widget>[
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: <Widget>[
+                              GlyphIcon(AppGlyphs.bolt, size: 15, color: _cB),
+                              Flexible(child: Text('2. AI 项目', style: _sC1(c))),
+                              _badge(
+                                c,
+                                '${enabledVendors.length}/${gs.vendors.length}',
+                                enabledVendors.isEmpty ? _cN : _cB,
                               ),
-                            ),
+                            ],
                           ),
-                          optionPill(
-                            label: 'TUN 虚拟网卡',
-                            active:
-                                st.transportMode ==
-                                SplitTunnelTransportMode.tun,
-                            tone: _cW,
-                            onTap: () => unawaited(
-                              _applySplitTunnel(
-                                st.copyWith(
-                                  transportMode: SplitTunnelTransportMode.tun,
-                                ),
-                                onEnableTransition: st.enabled,
-                                toast: '已切为 TUN 模式（若与公司 VPN 冲突请切回非 TUN）',
-                                toastKind: 'info',
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (st.transportMode ==
-                          SplitTunnelTransportMode.pac) ...<Widget>[
+                        ),
                         Wrap(
-                          spacing: 7,
-                          runSpacing: 7,
-                          crossAxisAlignment: _wC,
+                          spacing: 6,
+                          runSpacing: 6,
                           children: <Widget>[
-                            Text(
-                              'PAC 范围：',
-                              style: _sC2(c, b: false).copyWith(color: _mu(c)),
-                            ),
-                            optionPill(
-                              label: '仅 AI 域名走代理 ($aiDomainCount 域 · 最安全)',
-                              active: st.pacScope == SplitTunnelPacScope.aiOnly,
-                              tone: _cP,
-                              onTap: () => unawaited(
-                                _applySplitTunnel(
-                                  st.copyWith(
-                                    pacScope: SplitTunnelPacScope.aiOnly,
-                                  ),
-                                  toast: 'PAC 已设为仅 AI 域名走代理，其余全直连',
+                            if (!Platform.isAndroid &&
+                                st.transportMode !=
+                                    SplitTunnelTransportMode.tun)
+                              _pBtn(
+                                c,
+                                'AI 隔离终端',
+                                () => unawaited(
+                                  _FB.openScopedProxyTerminal(_gRef),
                                 ),
+                                glyph: AppGlyphs.code,
+                                solid: true,
+                                activeColor: _cP,
+                                height: 28,
+                                padding: _ehv(9, 0),
                               ),
-                            ),
-                            optionPill(
-                              label: '排除内网后走代理（配合海外代理）',
-                              active:
-                                  st.pacScope ==
-                                  SplitTunnelPacScope.excludeIntranet,
-                              tone: _cB,
-                              onTap: () => unawaited(
-                                _applySplitTunnel(
-                                  st.copyWith(
-                                    pacScope:
-                                        SplitTunnelPacScope.excludeIntranet,
-                                  ),
-                                  toast: 'PAC 已设为内网直连、外部按规则分流',
-                                  toastKind: 'info',
-                                ),
-                              ),
+                            _pBtn(
+                              c,
+                              '管理 AI 项目',
+                              () => _selectTab(3),
+                              height: 28,
+                              padding: _ehv(9, 0),
                             ),
                           ],
                         ),
-                        _txt(
-                          c,
-                          st.pacScope == SplitTunnelPacScope.aiOnly
-                              ? '零虚拟网卡、零 DNS 劫持：浏览器与 Cursor / Antigravity / Claude 等自动仅对 AI 域名走代理，内网与其余网站原生直连，且内置 DIRECT 兜底永不全局断网。'
-                              : '零虚拟网卡、零 DNS 劫持：内网 CIDR 与直连域名直接由系统层放行 DIRECT，外部流量交给 BlueClash 按默认出口与 AI 规则分流。',
-                          cap: true,
+                      ],
+                    ),
+                    for (final v in gs.vendors)
+                      () {
+                        final vTargets = !Platform.isAndroid
+                            ? _splitTargets
+                                  .where(
+                                    (t) =>
+                                        t.kind == 'vendor' && t.ownerId == v.id,
+                                  )
+                                  .toList()
+                            : const <SplitLaunchTarget>[];
+                        return DecoratedBox(
+                          decoration: _rBox(
+                            _skBg(c, SurfaceLevel.inset),
+                            11,
+                            border: v.enabled
+                                ? _cB.withValues(alpha: 0.35)
+                                : null,
+                          ),
+                          child: Padding(
+                            padding: _ehv(10, 7),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 6,
+                              children: <Widget>[
+                                Row(
+                                  spacing: 8,
+                                  children: <Widget>[
+                                    DecoratedBox(
+                                      decoration: _rBox(Color(v.colVal), 8),
+                                      child: SizedBox.square(
+                                        dimension: 28,
+                                        child: Center(
+                                          child: Text(
+                                            v.badge,
+                                            style: _sC2(
+                                              c,
+                                            ).copyWith(color: _cWht),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: _caS,
+                                        spacing: 1,
+                                        children: <Widget>[
+                                          Text(
+                                            v.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: _sC2(c),
+                                          ),
+                                          if (v.customApps.isNotEmpty ||
+                                              v.pkgs.isNotEmpty ||
+                                              v.procs.isNotEmpty)
+                                            Text(
+                                              '已绑定 ${v.customApps.length + v.pkgs.length + v.procs.length} 个应用标识',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: _sC2(
+                                                c,
+                                                b: false,
+                                              ).copyWith(color: _mu(c)),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    _exPill(
+                                      c,
+                                      gs,
+                                      v.defEx,
+                                      _cfgRegs(gs, v.defEx),
+                                      (rc) => unawaited(ntf.setVEx(v.id, rc)),
+                                      active: v.enabled,
+                                      activeColor: _cB,
+                                    ),
+                                    _sw(
+                                      v.enabled,
+                                      _cB,
+                                      () => unawaited(ntf.togVEn(v.id)),
+                                    ),
+                                  ],
+                                ),
+                                if (vTargets.isNotEmpty)
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: <Widget>[
+                                      for (final vt in vTargets)
+                                        _pBtn(
+                                          c,
+                                          vt.isRunning
+                                              ? '重启接入 ${vt.label}'
+                                              : '穿透启动 ${vt.label}',
+                                          () => unawaited(
+                                            _launchSplitApp(
+                                              vt,
+                                              restartIfRunning: vt.isRunning,
+                                            ),
+                                          ),
+                                          glyph: AppGlyphs.openExternal,
+                                          solid: vt.isRunning,
+                                          activeColor: vt.isRunning ? _cW : _cP,
+                                          height: 26,
+                                          padding: _ehv(8, 0),
+                                        ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }(),
+                  ],
+                ),
+              ),
+            ),
+            DecoratedBox(
+              decoration: _blockDeco(c, r: 15),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 9,
+                  children: <Widget>[
+                    Row(
+                      mainAxisAlignment: _mSB,
+                      spacing: 8,
+                      children: <Widget>[
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: <Widget>[
+                              GlyphIcon(
+                                AppGlyphs.dashboard,
+                                size: 15,
+                                color: _cP,
+                              ),
+                              Flexible(child: Text('3. 指定软件', style: _sC1(c))),
+                              _badge(
+                                c,
+                                '${proxiedApps.length} 个',
+                                proxiedApps.isEmpty ? _cN : _cP,
+                              ),
+                            ],
+                          ),
                         ),
-                      ] else if (st.transportMode ==
-                          SplitTunnelTransportMode.portOnly)
-                        _txt(
-                          c,
-                          '不开 TUN 也不改系统代理，仅在本地开放 127.0.0.1:$mixedPort（HTTP + SOCKS5），可点下方一键复制 AI 终端/IDE 环境变量（自动带 NO_PROXY 内网排除）。',
-                          cap: true,
-                        )
-                      else
-                        _txt(
-                          c,
-                          '注意：若电脑同时运行公司 iOA / 零信任 / VPN，TUN 虚拟网卡会争抢默认路由导致断网；有冲突时请直接切换为「非 TUN · PAC」或「纯本地端口」。',
-                          cap: true,
-                          col: _cW,
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            if (!Platform.isAndroid)
+                              _pBtn(
+                                c,
+                                '添加软件 (.exe)',
+                                () => unawaited(_pickAndAddSplitApp()),
+                                glyph: AppGlyphs.add,
+                                solid: true,
+                                activeColor: _cP,
+                                height: 28,
+                                padding: _ehv(9, 0),
+                              )
+                            else
+                              _pBtn(
+                                c,
+                                '添加手机应用',
+                                () => _openCountryPicker(
+                                  gs,
+                                  regCodes.contains(gs.reg)
+                                      ? gs.reg
+                                      : (regCodes.isNotEmpty
+                                            ? regCodes.first
+                                            : gs.reg),
+                                ),
+                                glyph: AppGlyphs.add,
+                                solid: true,
+                                activeColor: _cP,
+                                height: 28,
+                                padding: _ehv(9, 0),
+                              ),
+                            if (!Platform.isAndroid)
+                              _pBtn(
+                                c,
+                                _splitTargetsBusy ? '扫描中' : '扫描',
+                                () => unawaited(
+                                  _refreshSplitTargets(toast: true),
+                                ),
+                                glyph: AppGlyphs.refresh,
+                                height: 28,
+                                padding: _ehv(8, 0),
+                              ),
+                          ],
                         ),
-                    ] else ...<Widget>[
+                      ],
+                    ),
+                    if (proxiedApps.isEmpty)
+                      _txt(
+                        c,
+                        Platform.isAndroid
+                            ? '暂未额外指定其他 App；点右上「添加手机应用」挑选即可加入穿透白名单。'
+                            : '暂未额外指定其他软件；点右上「添加软件 (.exe)」选定可执行文件即可隔离启动。',
+                        cap: true,
+                      )
+                    else
+                      for (final w in proxiedApps)
+                        () {
+                          final wTarget = !Platform.isAndroid
+                              ? _splitTargets
+                                    .where(
+                                      (t) =>
+                                          t.kind == 'app' &&
+                                          (t.id == w.id || t.ownerId == w.id),
+                                    )
+                                    .firstOrNull
+                              : null;
+                          final title = w.label.isNotEmpty
+                              ? w.label
+                              : (w.exe.isNotEmpty ? w.exe : w.pkg);
+                          final sub = w.exe.isNotEmpty && w.exe != title
+                              ? w.exe
+                              : (w.pkg.isNotEmpty && w.pkg != title
+                                    ? w.pkg
+                                    : '');
+                          return DecoratedBox(
+                            decoration: _rBox(
+                              _skBg(c, SurfaceLevel.inset),
+                              11,
+                              border: _cP.withValues(alpha: 0.30),
+                            ),
+                            child: Padding(
+                              padding: _ehv(10, 7),
+                              child: Row(
+                                spacing: 8,
+                                children: <Widget>[
+                                  DecoratedBox(
+                                    decoration: _rBox(_cP, 8),
+                                    child: SizedBox.square(
+                                      dimension: 28,
+                                      child: Center(
+                                        child: Text(
+                                          (title.length >= 2
+                                                  ? title.substring(0, 2)
+                                                  : title)
+                                              .toUpperCase(),
+                                          style: _sC2(c).copyWith(color: _cWht),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: _caS,
+                                      spacing: 1,
+                                      children: <Widget>[
+                                        Row(
+                                          spacing: 5,
+                                          children: <Widget>[
+                                            Flexible(
+                                              child: Text(
+                                                title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: _sC2(c),
+                                              ),
+                                            ),
+                                            if (wTarget?.isRunning == true)
+                                              _badge(c, '运行中', _cW),
+                                          ],
+                                        ),
+                                        if (sub.isNotEmpty)
+                                          Text(
+                                            sub,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: _sC2(
+                                              c,
+                                              b: false,
+                                            ).copyWith(color: _mu(c)),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (wTarget != null) ...<Widget>[
+                                    _pBtn(
+                                      c,
+                                      wTarget.isRunning ? '重启接入' : '启动',
+                                      () => unawaited(
+                                        _launchSplitApp(
+                                          wTarget,
+                                          restartIfRunning: wTarget.isRunning,
+                                        ),
+                                      ),
+                                      glyph: AppGlyphs.openExternal,
+                                      solid: wTarget.isRunning,
+                                      activeColor: wTarget.isRunning
+                                          ? _cW
+                                          : _cP,
+                                      height: 28,
+                                      padding: _ehv(8, 0),
+                                    ),
+                                    _pBtn(
+                                      c,
+                                      '脚本',
+                                      () => unawaited(
+                                        _FB.exportSplitLauncherShortcut(
+                                          _gRef,
+                                          wTarget,
+                                        ),
+                                      ),
+                                      glyph: AppGlyphs.export,
+                                      height: 28,
+                                      padding: _ehv(7, 0),
+                                    ),
+                                  ],
+                                  _exPill(
+                                    c,
+                                    gs,
+                                    w.exit,
+                                    _cfgRegs(gs, w.exit),
+                                    (rc) =>
+                                        unawaited(ntf.setAppRuleExit(w.id, rc)),
+                                    active: true,
+                                    activeColor: _cP,
+                                  ),
+                                  GestureDetector(
+                                    behavior: _hOp,
+                                    onTap: () => unawaited(
+                                      ntf.removeCountryWhitelistEntry(w.id),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(4),
+                                      child: GlyphIcon(
+                                        AppGlyphs.close,
+                                        size: 13,
+                                        color: _cR,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }(),
+                  ],
+                ),
+              ),
+            ),
+            if (Platform.isAndroid)
+              DecoratedBox(
+                decoration: _blockDeco(c, r: 14),
+                child: Padding(
+                  padding: const EdgeInsets.all(11),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: <Widget>[
+                      Text('手机承载方式', style: _sC2(c).copyWith(color: _mu(c))),
                       Wrap(
                         spacing: 7,
                         runSpacing: 7,
                         children: <Widget>[
                           optionPill(
-                            label: 'VPN 仅 AI 白名单 (推荐 · $aiPkgCount 包)',
+                            label: 'VPN 仅白名单 (推荐 · $aiPkgCount 包)',
                             active: aiOnly,
                             tone: _cP,
                             onTap: () => unawaited(
                               _applySplitTunnel(
                                 st.copyWith(
+                                  enabled: true,
                                   androidAppMode:
                                       SplitTunnelAndroidAppMode.aiOnly,
                                 ),
-                                toast: '已切为 VPN 仅 AI 白名单（其余 App 彻底不进 VPN）',
+                                onEnableTransition: !st.enabled,
+                                toast: '已切为 VPN 仅白名单（其余 App 完全不进 VPN）',
                               ),
                             ),
                           ),
                           optionPill(
-                            label: '非 TUN · 无 VPN 纯端口 ($mixedPort)',
+                            label:
+                                '无 VPN 纯端口 (127.0.0.1:$mixedPort · 可与公司 VPN 并存)',
                             active: androidProxyOnly,
                             tone: _cB,
                             onTap: () => unawaited(
                               _applySplitTunnel(
                                 st.copyWith(
+                                  enabled: true,
                                   androidAppMode:
                                       SplitTunnelAndroidAppMode.proxyOnly,
                                 ),
-                                toast: '已切为非 VPN 纯端口模式（不占 VPN 槽位，可与公司 VPN 共存）',
-                              ),
-                            ),
-                          ),
-                          optionPill(
-                            label: 'VPN 全机路由排除',
-                            active:
-                                st.androidAppMode ==
-                                SplitTunnelAndroidAppMode.excludeDirect,
-                            tone: _cW,
-                            onTap: () => unawaited(
-                              _applySplitTunnel(
-                                st.copyWith(
-                                  androidAppMode:
-                                      SplitTunnelAndroidAppMode.excludeDirect,
-                                ),
-                                toast: '已切为 VPN 全机路由排除模式',
-                                toastKind: 'info',
+                                onEnableTransition: !st.enabled,
+                                toast: '已切为无 VPN 纯端口模式（可与公司 VPN 并存）',
                               ),
                             ),
                           ),
                         ],
                       ),
-                      _txt(
-                        c,
-                        androidProxyOnly
-                            ? '后台以 ProxyService 运行（完全不建立 Android VPN），可与公司 VPN 并存、绝不全局断网；支持 Wi-Fi 代理或支持代理设置的 AI 客户端连接 127.0.0.1:$mixedPort。'
-                            : (aiOnly
-                                  ? '仅已启用的 AI App、专享浏览器和指定代理 App 进入 VPN 隧道，办公/网银/国内 App 完全不经过 VPN，避免全局断网。'
-                                  : '全机走 VPN 并通过 L3 路由表排除内网 CIDR；若与公司 VPN 冲突请切回「无 VPN 纯端口」。'),
-                        cap: true,
-                      ),
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
             if (Platform.isAndroid && run && vpnNeedsRestart)
               DecoratedBox(
                 decoration: _rBox(
@@ -4620,7 +5119,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                       GlyphIcon(AppGlyphs.warning, size: 15, color: _cW),
                       Expanded(
                         child: Text(
-                          'VPN 路由或工作模式已修改，重启服务后生效',
+                          'VPN 白名单或承载方式已更新，重启 VPN 后生效',
                           style: _sC2(c).copyWith(color: _cW),
                         ),
                       ),
@@ -4630,7 +5129,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                         () async {
                           await _FB.restartAndroidVpn(_gRef);
                           if (mounted) {
-                            _showBottomToast('服务已重启并应用最新隧道分离设置', 'success');
+                            _showBottomToast('VPN 已重启并应用最新穿透白名单', 'success');
                           }
                         },
                         active: true,
@@ -4646,15 +5145,6 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
               spacing: 8,
               runSpacing: 8,
               children: <Widget>[
-                _assetActionChip(
-                  c,
-                  icon: AppGlyphs.paste,
-                  label: _stYamlOpen ? '收起 YAML 导入' : '粘贴 YAML 一键导入',
-                  onTap: () => _upd(() {
-                    _stYamlOpen = !_stYamlOpen;
-                    _stErr = '';
-                  }),
-                ),
                 if ((!Platform.isAndroid &&
                         st.transportMode != SplitTunnelTransportMode.tun) ||
                     (Platform.isAndroid && androidProxyOnly))
@@ -4663,7 +5153,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                     icon: AppGlyphs.code,
                     label: Platform.isAndroid
                         ? '复制代理地址 (127.0.0.1:$mixedPort)'
-                        : '复制 AI 终端代理命令',
+                        : '复制 AI 终端命令 ($scopedPort)',
                     onTap: () => unawaited(_copySplitTunnelCliCmd()),
                     tone: _cP,
                   ),
@@ -4673,10 +5163,19 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                       ? AppGlyphs.chevronUp
                       : AppGlyphs.chevronDown,
                   label: _stExpanded
-                      ? '收起配置明细'
-                      : '配置明细（${extraCidrs.length}自定义段 · ${st.directDomains.length}域 · ${st.intranetDns.length}DNS）',
+                      ? '收起高级设置'
+                      : '高级选项（协议栈 · ${extraCidrs.length}网段 · ${st.directDomains.length}域 · ${st.intranetDns.length}DNS）',
                   onTap: () => _upd(() => _stExpanded = !_stExpanded),
-                  tone: st.enabled ? _cP : _mu(c),
+                  tone: _mu(c),
+                ),
+                _assetActionChip(
+                  c,
+                  icon: AppGlyphs.paste,
+                  label: _stYamlOpen ? '收起 YAML' : 'YAML 导入',
+                  onTap: () => _upd(() {
+                    _stYamlOpen = !_stYamlOpen;
+                    _stErr = '';
+                  }),
                 ),
                 if (st.hasCustomData)
                   _assetActionChip(
@@ -4710,7 +5209,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                     spacing: 8,
                     children: <Widget>[
                       Text(
-                        '导入的规则含「海外走代理、国内与内网直连」，是否同步把默认出口切换为「海外代理」？（保持「默认直连」则仅代理 AI 应用）',
+                        '导入的规则含「海外走代理、国内与内网直连」，若希望全局海外代理而非仅白名单软件穿透，可手动切换默认出口为「海外代理」：',
                         style: _sC2(c, b: false).copyWith(color: _fg(c)),
                       ),
                       Row(
@@ -4721,11 +5220,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                             '切为海外代理',
                             () {
                               _upd(() => _stSuggestOverseas = false);
-                              unawaited(
-                                ref
-                                    .read(guardianProvider.notifier)
-                                    .setFbMode(FallbackMode.overseas),
-                              );
+                              unawaited(ntf.setFbMode(FallbackMode.overseas));
                               _showBottomToast('默认出口已切为「海外代理」', 'success');
                             },
                             active: true,
@@ -4735,7 +5230,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                           ),
                           _pBtn(
                             c,
-                            '保持现状',
+                            '保持仅白名单穿透',
                             () => _upd(() => _stSuggestOverseas = false),
                             height: 30,
                             padding: _ehv(10, 0),
@@ -4771,7 +5266,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                     spacing: 9,
                     children: <Widget>[
                       Text(
-                        '粘贴公司/自定义 Clash YAML（支持多行或单行复制，自动提取 tun 排除网段、内网 DNS 与直连域名）',
+                        '粘贴企业/自定义 Clash YAML（自动提取排除网段、内网 DNS 与直连域名；在纯端口内网穿透模式下默认仅锁定隔离端口与已启用项目）：',
                         style: _sC2(c, b: false).copyWith(color: _mu(c)),
                       ),
                       DecoratedBox(
@@ -4818,7 +5313,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                           ),
                           _pBtn(
                             c,
-                            '识别并启用',
+                            '识别并导入',
                             () => unawaited(_importSplitTunnelYaml()),
                             glyph: AppGlyphs.check,
                             solid: true,
@@ -4843,6 +5338,156 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                 ),
               ),
             if (_stExpanded) ...<Widget>[
+              DecoratedBox(
+                decoration: _blockDeco(c, r: 15),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 9,
+                    children: <Widget>[
+                      Text(
+                        Platform.isAndroid
+                            ? '高级承载模式（Android）'
+                            : '高级传输模式（桌面端 · 企业 iOA 保持默认「纯端口隔离」）',
+                        style: _sC1(c),
+                      ),
+                      if (!Platform.isAndroid) ...<Widget>[
+                        Wrap(
+                          spacing: 7,
+                          runSpacing: 7,
+                          children: <Widget>[
+                            optionPill(
+                              label: '非 TUN · 纯端口隔离 (推荐 · $scopedPort)',
+                              active:
+                                  st.transportMode ==
+                                  SplitTunnelTransportMode.portOnly,
+                              tone: _cP,
+                              onTap: () => unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(
+                                    enabled: true,
+                                    transportMode:
+                                        SplitTunnelTransportMode.portOnly,
+                                  ),
+                                  onEnableTransition: !st.enabled,
+                                  toast:
+                                      '已切回纯端口隔离 (127.0.0.1:$scopedPort)，系统代理与 TUN 均锁定关闭',
+                                ),
+                              ),
+                            ),
+                            optionPill(
+                              label: 'PAC 自动代理脚本 (仅 WinINet)',
+                              active:
+                                  st.transportMode ==
+                                  SplitTunnelTransportMode.pac,
+                              tone: _cB,
+                              onTap: () => unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(
+                                    enabled: true,
+                                    transportMode: SplitTunnelTransportMode.pac,
+                                  ),
+                                  toast: '已切为 PAC 脚本（不推荐于 iOA，CLI 不读取系统 PAC）',
+                                  toastKind: 'info',
+                                ),
+                              ),
+                            ),
+                            optionPill(
+                              label: 'TUN 虚拟网卡 (传统)',
+                              active:
+                                  st.transportMode ==
+                                  SplitTunnelTransportMode.tun,
+                              tone: _cW,
+                              onTap: () => unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(
+                                    enabled: true,
+                                    transportMode: SplitTunnelTransportMode.tun,
+                                  ),
+                                  onEnableTransition: true,
+                                  toast: '已切为 TUN 模式（若与 iOA 冲突请切回纯端口隔离）',
+                                  toastKind: 'info',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (st.transportMode == SplitTunnelTransportMode.pac)
+                          Wrap(
+                            spacing: 7,
+                            runSpacing: 7,
+                            crossAxisAlignment: _wC,
+                            children: <Widget>[
+                              Text(
+                                'PAC 范围：',
+                                style: _sC2(
+                                  c,
+                                  b: false,
+                                ).copyWith(color: _mu(c)),
+                              ),
+                              optionPill(
+                                label: '仅 AI 域名 ($aiDomainCount 域)',
+                                active:
+                                    st.pacScope == SplitTunnelPacScope.aiOnly,
+                                tone: _cP,
+                                onTap: () => unawaited(
+                                  _applySplitTunnel(
+                                    st.copyWith(
+                                      pacScope: SplitTunnelPacScope.aiOnly,
+                                    ),
+                                    toast: 'PAC 已设为仅 AI 域名走代理',
+                                  ),
+                                ),
+                              ),
+                              optionPill(
+                                label: '排除内网后走代理',
+                                active:
+                                    st.pacScope ==
+                                    SplitTunnelPacScope.excludeIntranet,
+                                tone: _cW,
+                                onTap: () => unawaited(
+                                  _applySplitTunnel(
+                                    st.copyWith(
+                                      pacScope:
+                                          SplitTunnelPacScope.excludeIntranet,
+                                    ),
+                                    toast: 'PAC 已设为排除已列出的内网后走代理',
+                                    toastKind: 'info',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                      ] else
+                        Wrap(
+                          spacing: 7,
+                          runSpacing: 7,
+                          children: <Widget>[
+                            optionPill(
+                              label: 'VPN 全机路由排除（传统）',
+                              active:
+                                  st.androidAppMode ==
+                                  SplitTunnelAndroidAppMode.excludeDirect,
+                              tone: _cW,
+                              onTap: () => unawaited(
+                                _applySplitTunnel(
+                                  st.copyWith(
+                                    enabled: true,
+                                    androidAppMode:
+                                        SplitTunnelAndroidAppMode.excludeDirect,
+                                  ),
+                                  toast: '已切为 VPN 全机路由排除模式',
+                                  toastKind: 'info',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
               DecoratedBox(
                 decoration: _blockDeco(c, r: 15),
                 child: Padding(
@@ -4915,7 +5560,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                         ],
                       ),
                       if (st.directDomains.isEmpty)
-                        _txt(c, '尚未添加自定义直连域名，可手动输入或通过上方 YAML 导入', cap: true)
+                        _txt(c, '尚未添加自定义直连域名，可手动输入或通过 YAML 导入', cap: true)
                       else
                         Wrap(
                           spacing: 6,
@@ -5019,7 +5664,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                                 Text(
                                   st.dnsFallback
                                       ? '内网域名优先内网 DNS；切 5G 或回家 Wi-Fi 自动回落 system:// 与公共 DNS'
-                                      : '严格仅用内网 DNS（离开公司内网前请关闭隧道分离）',
+                                      : '严格仅用内网 DNS（离开公司内网前请关闭内网穿透）',
                                   style: _sC2(
                                     c,
                                     b: false,
@@ -5054,7 +5699,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 10,
                     children: <Widget>[
-                      Text('TUN 协议栈与双端隔离策略', style: _sC1(c)),
+                      Text('TUN 协议栈与双端同步默认值', style: _sC1(c)),
                       Wrap(
                         spacing: 7,
                         runSpacing: 7,
@@ -5133,7 +5778,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                           children: <Widget>[
                             Expanded(
                               child: Text(
-                                '启用隧道分离时自动关闭全局系统代理（仅走 TUN，减少内网冲突）',
+                                '启用穿透时自动关闭系统代理（减少内网冲突）',
                                 style: _sC2(
                                   c,
                                   b: false,
@@ -5167,7 +5812,7 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                               runSpacing: 8,
                               children: <Widget>[
                                 optionPill(
-                                  label: 'VPN 仅 AI 白名单 ($aiPkgCount 包)',
+                                  label: 'VPN 仅白名单 ($aiPkgCount 包)',
                                   active: aiOnly,
                                   tone: _cP,
                                   onTap: () => unawaited(
@@ -5176,13 +5821,13 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                                         androidAppMode:
                                             SplitTunnelAndroidAppMode.aiOnly,
                                       ),
-                                      toast: '手机同步默认模式已设为「VPN 仅 AI 白名单」',
+                                      toast: '手机同步默认模式已设为「VPN 仅白名单」',
                                       toastKind: 'info',
                                     ),
                                   ),
                                 ),
                                 optionPill(
-                                  label: '非 TUN · 无 VPN 纯端口',
+                                  label: '无 VPN 纯端口',
                                   active: androidProxyOnly,
                                   tone: _cB,
                                   onTap: () => unawaited(

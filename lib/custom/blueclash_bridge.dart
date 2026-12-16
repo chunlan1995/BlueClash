@@ -708,6 +708,20 @@ typedef WakeupAppItem = ({
   bool isMobile,
 });
 typedef QrDecodedSummary = ({String rawJson, int subs, int bl, int wake});
+typedef SplitLaunchTarget = ({
+  String id,
+  String label,
+  String badge,
+  int colVal,
+  String kind,
+  String ownerId,
+  bool enabled,
+  String exe,
+  String path,
+  String exitCode,
+  bool isRunning,
+  List<int> pids,
+});
 
 class _BcQr {
   static const List<(int, int, int, int, int)> _vL =
@@ -4056,7 +4070,15 @@ class BlueClashBridge {
     caseSensitive: false,
   );
   static final RegExp sharedCliRuntimeRx = RegExp(
-    r'^(python|python3|pythonw|node|deno|bun|java|javaw|dotnet|go|cargo|ruby|php|perl|curl|wget|git|ssh)(\.(exe|app|bin))?$',
+    r'^(python|python3|pythonw|py|pyw|node|deno|bun|java|javaw|dotnet|go|cargo|ruby|php|perl|curl|wget|git|svn|p4|hg|ssh|pip|pip3|uv|npm|npx|pnpm|yarn)(\.(exe|app|bin))?$',
+    caseSensitive: false,
+  );
+  static final RegExp nonProxyCompanionExeRx = RegExp(
+    r'^(qqpy.*|sogou.*|baiduime.*|ifly.*|wechatime.*|bingime.*|svn.*|tortoise.*|p4.*|hg|uasset.*|ue[45].*|unreal.*|py|pyw|ioa.*|ngnclient.*|smartvpn.*|fullmesh.*|wxwork.*|wework.*|weixin.*|wechat.*|qq|qqprotect.*|idisk.*|workbuddy.*|tt-switch.*|tencent.*)(\.(exe|app|bin))?$',
+    caseSensitive: false,
+  );
+  static final RegExp nonProxyCompanionPathRx = RegExp(
+    r'([/\\](tencent|tortoisesvn|ioa|ngnclient|smartvpn|wxwork|wechat|qqpinyin|windows|system32|syswow64)[/\\]|^[a-z]:[/\\]program files( \(x86\))?[/\\]git[/\\])',
     caseSensitive: false,
   );
   static const Set<String> sharedAndroidPkgs = <String>{
@@ -5212,6 +5234,28 @@ class BlueClashBridge {
     return p.isNotEmpty && sharedCliRuntimeRx.hasMatch(p);
   }
 
+  static bool isNonProxyCompanionCandidate(String rawExe, String rawPath) {
+    final p = rawExe.trim().split(RegExp(r'[/\\]')).last;
+    if (p.isEmpty) return false;
+    if (nonProxyCompanionExeRx.hasMatch(p)) return true;
+    final normPath = rawPath.trim().replaceAll('/', '\\');
+    if (normPath.isEmpty) return false;
+    if (nonProxyCompanionPathRx.hasMatch(normPath)) return true;
+    final lowPath = normPath.toLowerCase();
+    final isAiPrivatePath =
+        lowPath.contains(r'\.cache\codex-runtimes\') ||
+        lowPath.contains(r'\.antigravity') ||
+        lowPath.contains(r'\.codex') ||
+        lowPath.contains(r'\.claude') ||
+        lowPath.contains(r'\.gemini') ||
+        lowPath.contains(r'\.cursor') ||
+        lowPath.contains(r'\.windsurf');
+    if (isSharedCliRuntime(p) && !isAiPrivatePath) {
+      return true;
+    }
+    return false;
+  }
+
   static Future<File> _stateFile() async =>
       File('${await appPath.homeDirPath}/custom_minimal_v2.json');
   static Future<File> _legacyWlFile() async =>
@@ -5231,6 +5275,13 @@ class BlueClashBridge {
           fallbackMode = parseFallbackMode(m['fbMode'], m['fbDir']);
           if (m.containsKey('splitTunnel')) {
             splitTunnel = SplitTunnelConfig.fromJson(m['splitTunnel']);
+            if (splitTunnel.enabled &&
+                (Platform.isAndroid
+                    ? splitTunnel.androidAppMode !=
+                          SplitTunnelAndroidAppMode.excludeDirect
+                    : splitTunnel.usesDesktopPortOnly)) {
+              fallbackMode = FallbackMode.direct;
+            }
             splitTunnelRev++;
           }
           v129DefaultsApplied = m['v129DefaultsApplied'] == true;
@@ -5734,9 +5785,78 @@ class BlueClashBridge {
       autoCompanion = true;
       unawaited(SkinAssetPackManager.loadFromDisk());
       await ensureGeoIpLoaded();
+      if (sanitizeLoadedSplitState()) {
+        unawaited(savePrefs());
+      }
       await reloadMergedFromDisk();
       if (!c.isCompleted) c.complete();
     }
+  }
+
+  static int lastSanitizedPoisonCount = 0;
+
+  @visibleForTesting
+  static bool sanitizeLoadedSplitState() {
+    var removed = 0;
+    final cleanCompanions = <CompanionRule>[];
+    for (final cp in companions) {
+      if (isNonProxyCompanionCandidate(cp.exe, cp.exePath)) {
+        removed++;
+      } else {
+        cleanCompanions.add(cp);
+      }
+    }
+    if (cleanCompanions.length != companions.length) {
+      companions = cleanCompanions;
+    }
+    var vendorsChanged = false;
+    final cleanVendors = <VendorSpec>[];
+    for (final v in vendors) {
+      if (v.hIps.isEmpty) {
+        cleanVendors.add(v);
+        continue;
+      }
+      final keptIps = <String>[];
+      for (final rawIp in v.hIps) {
+        final ip = rawIp.trim();
+        final parsed = InternetAddress.tryParse(ip);
+        final cc = ip.isNotEmpty ? lookupIpSync(ip) : '';
+        if (parsed == null || cc == 'CN' || cc == 'ANYCAST') {
+          removed++;
+        } else {
+          keptIps.add(ip);
+        }
+      }
+      if (keptIps.length != v.hIps.length) {
+        vendorsChanged = true;
+        cleanVendors.add((
+          id: v.id,
+          badge: v.badge,
+          colVal: v.colVal,
+          name: v.name,
+          enabled: v.enabled,
+          defEx: v.defEx,
+          procs: v.procs,
+          procRx: v.procRx,
+          pkgs: v.pkgs,
+          pathRx: v.pathRx,
+          learnedDirs: v.learnedDirs,
+          customApps: v.customApps,
+          cidrs: v.cidrs,
+          hIps: keptIps,
+          subs: v.subs,
+        ));
+      } else {
+        cleanVendors.add(v);
+      }
+    }
+    if (vendorsChanged) {
+      vendors = cleanVendors;
+    }
+    if (removed > 0) {
+      lastSanitizedPoisonCount += removed;
+    }
+    return removed > 0;
   }
 
   static Future<void> _saveChain = Future<void>.value();
@@ -6177,13 +6297,32 @@ class BlueClashBridge {
       }
     }
     for (final w in appRules) {
-      _emitPackageAndExeRules(
-        ad,
-        pkg: w.pkg,
-        exe: w.exe,
-        dir: w.dir,
-        target: wlExitTargetOf(w.exit),
-      );
+      if (w.exit == 'DIRECT') {
+        _emitPackageAndExeRules(
+          ad,
+          pkg: w.pkg,
+          exe: w.exe,
+          dir: w.dir,
+          target: wlExitTargetOf(w.exit),
+        );
+      }
+    }
+    if (splitTunnel.enabled) {
+      ad('GEOSITE,private,DIRECT');
+      ad('GEOIP,private,DIRECT,no-resolve');
+      ad('GEOSITE,cn,DIRECT');
+      ad('GEOIP,CN,DIRECT,no-resolve');
+    }
+    for (final w in appRules) {
+      if (w.exit != 'DIRECT') {
+        _emitPackageAndExeRules(
+          ad,
+          pkg: w.pkg,
+          exe: w.exe,
+          dir: w.dir,
+          target: wlExitTargetOf(w.exit),
+        );
+      }
     }
     for (final b in browserEnvs) {
       if (!b.enabled) continue;
@@ -6273,30 +6412,39 @@ class BlueClashBridge {
       if (!own.$1) continue;
       _emitCompanionRule(ad, cp, own.$4);
     }
-    for (final v in vendors) {
-      if (!v.enabled) continue;
-      final vt = vendorUnifiedExit(v);
-      for (final ip in v.hIps) {
-        if (ip.trim().isNotEmpty && !ip.contains(',')) {
-          ad('IP-CIDR,${ip.trim()}/32,$vt,no-resolve');
-        }
-      }
-      for (final sl in v.subs) {
-        final st = exitTargetOf(sl.exit);
-        for (final rd in sl.domains) {
-          final d = rd.trim().replaceAll(RegExp(r'^\*\.'), '');
-          if (d.isNotEmpty && !d.contains(',')) {
-            ad(
-              d.contains('.')
-                  ? 'DOMAIN-SUFFIX,$d,$st'
-                  : 'DOMAIN-KEYWORD,$d,$st',
-            );
+    final strictDesktopPort =
+        !Platform.isAndroid && splitTunnel.usesDesktopPortOnly;
+    if (!strictDesktopPort) {
+      for (final v in vendors) {
+        if (!v.enabled) continue;
+        final vt = vendorUnifiedExit(v);
+        for (final ip in v.hIps) {
+          final cleanIp = ip.trim();
+          if (cleanIp.isNotEmpty && !cleanIp.contains(',')) {
+            if (splitTunnel.enabled) {
+              final cc = lookupIpSync(cleanIp);
+              if (cc == 'CN' || cc == 'ANYCAST') continue;
+            }
+            ad('IP-CIDR,$cleanIp/32,$vt,no-resolve');
           }
         }
-      }
-      for (final c in v.cidrs) {
-        if (c.isNotEmpty && !c.contains(',')) {
-          ad('IP-CIDR,$c,$vt,no-resolve');
+        for (final sl in v.subs) {
+          final st = exitTargetOf(sl.exit);
+          for (final rd in sl.domains) {
+            final d = rd.trim().replaceAll(RegExp(r'^\*\.'), '');
+            if (d.isNotEmpty && !d.contains(',')) {
+              ad(
+                d.contains('.')
+                    ? 'DOMAIN-SUFFIX,$d,$st'
+                    : 'DOMAIN-KEYWORD,$d,$st',
+              );
+            }
+          }
+        }
+        for (final c in v.cidrs) {
+          if (c.isNotEmpty && !c.contains(',')) {
+            ad('IP-CIDR,$c,$vt,no-resolve');
+          }
         }
       }
     }
@@ -6317,10 +6465,35 @@ class BlueClashBridge {
         ad('MATCH,$hubGroup');
       }
     } else if (fallbackMode == FallbackMode.direct) {
-      ad('DOMAIN,github.com,$hubGroup');
-      ad('DOMAIN,api.github.com,$hubGroup');
-      ad('DOMAIN,release-assets.githubusercontent.com,$hubGroup');
-      ad('DOMAIN,objects.githubusercontent.com,$hubGroup');
+      if (!splitTunnel.enabled) {
+        ad('DOMAIN,github.com,$hubGroup');
+        ad('DOMAIN,api.github.com,$hubGroup');
+        ad('DOMAIN,release-assets.githubusercontent.com,$hubGroup');
+        ad('DOMAIN,objects.githubusercontent.com,$hubGroup');
+      }
+      if (splitTunnel.enabled && !Platform.isAndroid) {
+        if (strictDesktopPort) {
+          for (final v in vendors) {
+            if (!v.enabled) continue;
+            for (final sl in v.subs) {
+              final st = exitTargetOf(sl.exit);
+              for (final rd in sl.domains) {
+                final d = rd.trim().replaceAll(RegExp(r'^\*\.'), '');
+                if (d.isNotEmpty && !d.contains(',')) {
+                  final kind = d.contains('.')
+                      ? 'DOMAIN-SUFFIX'
+                      : 'DOMAIN-KEYWORD';
+                  ad(
+                    'AND,((IN-NAME,${SplitTunnelConfig.scopedListenerName}),($kind,$d)),$st',
+                  );
+                }
+              }
+            }
+          }
+        }
+        ad('GEOIP,CN,DIRECT,no-resolve');
+        ad('IN-NAME,${SplitTunnelConfig.scopedListenerName},$hubGroup');
+      }
       ad('MATCH,DIRECT');
     } else {
       ad('MATCH,$hubGroup');
@@ -6450,10 +6623,17 @@ class BlueClashBridge {
   static Map<String, dynamic> applyCfg(
     Map<String, dynamic> rawConfig, {
     Iterable<String> injectedProviderKeys = const <String>[],
+    int? mixedPort,
   }) {
     final cfg = Map<String, dynamic>.from(rawConfig)
       ..remove('rule-providers')
       ..remove('sub-rules');
+    final rawMixed = rawConfig['mixed-port'];
+    final effMixedPort = (mixedPort != null && mixedPort > 0)
+        ? mixedPort
+        : (rawMixed is num && rawMixed.toInt() > 0
+              ? rawMixed.toInt()
+              : defaultMixedPort);
     if (splitTunnel.enabled) {
       final useTun = Platform.isAndroid
           ? splitTunnel.usesAndroidVpn
@@ -6466,6 +6646,21 @@ class BlueClashBridge {
             )
           : <String, dynamic>{'enable': false};
       cfg['dns'] = splitTunnel.buildDnsConfig(forTun: useTun);
+      if (!Platform.isAndroid && !useTun) {
+        final scoped = SplitTunnelConfig.buildScopedListeners(effMixedPort);
+        final scopedPort = scoped.first['port'];
+        final existing = cfg['listeners'] is List
+            ? <dynamic>[
+                for (final item in cfg['listeners'] as List)
+                  if (item is! Map ||
+                      ('${item['name'] ?? ''}' !=
+                              SplitTunnelConfig.scopedListenerName &&
+                          item['port'] != scopedPort))
+                    item,
+              ]
+            : <dynamic>[];
+        cfg['listeners'] = <dynamic>[...existing, ...scoped];
+      }
     } else if (cfg['tun'] is Map) {
       cfg['tun'] = Map<String, dynamic>.from(cfg['tun'] as Map)
         ..remove('route-address-set')
@@ -7006,7 +7201,7 @@ class BlueClashBridge {
       final wantMode = aiOnly
           ? AccessControlMode.acceptSelected
           : AccessControlMode.rejectSelected;
-      final wantEnable = aiOnly ? acceptPkgs.isNotEmpty : directPkgs.isNotEmpty;
+      final wantEnable = aiOnly ? true : directPkgs.isNotEmpty;
       final wantIpv6 = splitTunnel.enabled ? false : cur.ipv6;
       final sameReject = _sameStringList(
         cur.accessControlProps.rejectList,
@@ -7187,6 +7382,12 @@ class BlueClashBridge {
   }) async {
     splitTunnel = next;
     splitTunnelRev++;
+    if (next.enabled &&
+        (Platform.isAndroid
+            ? next.androidAppMode != SplitTunnelAndroidAppMode.excludeDirect
+            : next.usesDesktopPortOnly)) {
+      fallbackMode = FallbackMode.direct;
+    }
     syncSplitTunnelToProviders(
       ref,
       onEnableTransition: onEnableTransition,
@@ -8728,6 +8929,667 @@ class BlueClashBridge {
     final link = buildWakeupUriForApp(target);
     await Clipboard.setData(ClipboardData(text: link));
     showBannerMsg('已复制联动唤醒链接', kind: 'success');
+  }
+
+  static bool lastDetectedIoaRunning = false;
+
+  static final RegExp _corpIoaProcRx = RegExp(
+    r'^(ioa.*|ngnclient.*|smartvpn.*|fullmesh.*)(\.exe)?$',
+    caseSensitive: false,
+  );
+
+  static bool isCorpIoaProcess(String rawExe) {
+    final p = rawExe.trim().split(RegExp(r'[/\\]')).last;
+    return p.isNotEmpty && _corpIoaProcRx.hasMatch(p);
+  }
+
+  static int effectiveScopedPort(Ref ref) {
+    final mixed = readMixedPort(ref);
+    if (!Platform.isAndroid &&
+        splitTunnel.enabled &&
+        !splitTunnel.usesDesktopTun) {
+      return SplitTunnelConfig.scopedProxyPortOf(mixed);
+    }
+    return mixed;
+  }
+
+  static String? _firstExistingBinary(List<String> candidates) {
+    for (final raw in candidates) {
+      final p = raw.trim();
+      if (p.isEmpty) continue;
+      if (Platform.isMacOS && p.endsWith('.app')) {
+        if (Directory(p).existsSync()) return p;
+      } else if (File(p).existsSync()) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  static String _macAppExecutableOrBundle(String targetPath) {
+    if (!Platform.isMacOS || !targetPath.endsWith('.app')) return targetPath;
+    final macDir = Directory('$targetPath/Contents/MacOS');
+    if (!macDir.existsSync()) return targetPath;
+    try {
+      final bundleBase = pkg_path
+          .basenameWithoutExtension(targetPath)
+          .toLowerCase();
+      final files = macDir.listSync().whereType<File>().toList();
+      for (final f in files) {
+        if (pkg_path.basename(f.path).toLowerCase() == bundleBase) {
+          return f.path;
+        }
+      }
+      if (files.length == 1) return files.first.path;
+    } catch (_) {}
+    return targetPath;
+  }
+
+  static String _normalizeDesktopAppRootPath(String procPath) {
+    final p = procPath.trim();
+    if (!Platform.isMacOS || p.isEmpty) return p;
+    final m = RegExp(
+      r'^(/[^,]+?\.app)(?:/|$)',
+      caseSensitive: false,
+    ).firstMatch(p);
+    return m?.group(1) ?? p;
+  }
+
+  static Future<List<SplitLaunchTarget>> discoverDesktopSplitTargets() async {
+    if (Platform.isAndroid || Platform.isIOS)
+      return const <SplitLaunchTarget>[];
+    final procs = await scanOsProcessTree();
+    lastDetectedIoaRunning = procs.any((p) => isCorpIoaProcess(p.exe));
+    final byPath = <String, List<OsProcNode>>{};
+    final byExe = <String, List<OsProcNode>>{};
+    for (final n in procs) {
+      if (n.path.trim().isNotEmpty) {
+        final norm = _normalizeDesktopAppRootPath(
+          n.path,
+        ).replaceAll('/', '\\').toLowerCase();
+        (byPath[norm] ??= <OsProcNode>[]).add(n);
+      }
+      final lowExe = n.exe.trim().toLowerCase();
+      if (lowExe.isNotEmpty) {
+        (byExe[lowExe] ??= <OsProcNode>[]).add(n);
+      }
+    }
+
+    final env = Platform.environment;
+    final localApp = env['LOCALAPPDATA'] ?? '';
+    final progFiles = env['ProgramFiles'] ?? '';
+    final progFiles86 = env['ProgramFiles(x86)'] ?? '';
+    final home = env['HOME'] ?? '';
+    List<String> winPaths(List<String> rels) => <String>[
+      for (final r in rels)
+        if (r.isNotEmpty) r,
+    ];
+    List<String> macPaths(String appName) => <String>[
+      '/Applications/$appName.app',
+      if (home.isNotEmpty) '$home/Applications/$appName.app',
+    ];
+
+    final knownSpecs =
+        <
+          ({
+            String id,
+            String ownerId,
+            String label,
+            String badge,
+            int colVal,
+            String kind,
+            List<String> exes,
+            List<String> candidates,
+            String defaultExit,
+          })
+        >[
+          (
+            id: 'chrome',
+            ownerId: 'chrome',
+            label: 'Google Chrome (隔离)',
+            badge: 'Cr',
+            colVal: 0xFFEA580C,
+            kind: 'browser',
+            exes: const <String>[
+              'chrome.exe',
+              'Google Chrome',
+              'google-chrome',
+            ],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (progFiles.isNotEmpty)
+                      '$progFiles\\Google\\Chrome\\Application\\chrome.exe',
+                    if (progFiles86.isNotEmpty)
+                      '$progFiles86\\Google\\Chrome\\Application\\chrome.exe',
+                    if (localApp.isNotEmpty)
+                      '$localApp\\Google\\Chrome\\Application\\chrome.exe',
+                  ])
+                : (Platform.isMacOS
+                      ? macPaths('Google Chrome')
+                      : const <String>[
+                          '/usr/bin/google-chrome',
+                          '/usr/bin/chromium',
+                        ]),
+            defaultExit: 'US',
+          ),
+          (
+            id: 'edge',
+            ownerId: 'edge',
+            label: 'Microsoft Edge (隔离)',
+            badge: 'Ed',
+            colVal: 0xFF0284C7,
+            kind: 'browser',
+            exes: const <String>[
+              'msedge.exe',
+              'Microsoft Edge',
+              'microsoft-edge',
+            ],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (progFiles86.isNotEmpty)
+                      '$progFiles86\\Microsoft\\Edge\\Application\\msedge.exe',
+                    if (progFiles.isNotEmpty)
+                      '$progFiles\\Microsoft\\Edge\\Application\\msedge.exe',
+                    if (localApp.isNotEmpty)
+                      '$localApp\\Microsoft\\Edge\\Application\\msedge.exe',
+                  ])
+                : (Platform.isMacOS
+                      ? macPaths('Microsoft Edge')
+                      : const <String>['/usr/bin/microsoft-edge']),
+            defaultExit: 'SG',
+          ),
+          (
+            id: 'brave',
+            ownerId: 'brave',
+            label: 'Brave (隔离)',
+            badge: 'Br',
+            colVal: 0xFFF97316,
+            kind: 'browser',
+            exes: const <String>['brave.exe', 'Brave Browser', 'brave-browser'],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (progFiles.isNotEmpty)
+                      '$progFiles\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+                    if (localApp.isNotEmpty)
+                      '$localApp\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+                  ])
+                : (Platform.isMacOS
+                      ? macPaths('Brave Browser')
+                      : const <String>['/usr/bin/brave-browser']),
+            defaultExit: 'SG',
+          ),
+          (
+            id: 'firefox',
+            ownerId: 'firefox',
+            label: 'Firefox (隔离)',
+            badge: 'Fx',
+            colVal: 0xFFD97706,
+            kind: 'browser',
+            exes: const <String>['firefox.exe', 'firefox'],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (progFiles.isNotEmpty)
+                      '$progFiles\\Mozilla Firefox\\firefox.exe',
+                    if (progFiles86.isNotEmpty)
+                      '$progFiles86\\Mozilla Firefox\\firefox.exe',
+                  ])
+                : (Platform.isMacOS
+                      ? macPaths('Firefox')
+                      : const <String>['/usr/bin/firefox']),
+            defaultExit: 'US',
+          ),
+          (
+            id: 'antigravity',
+            ownerId: 'google',
+            label: 'Antigravity',
+            badge: 'AG',
+            colVal: 0xFF2563EB,
+            kind: 'vendor',
+            exes: const <String>[
+              'Antigravity.exe',
+              'Antigravity',
+              'antigravity',
+            ],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (localApp.isNotEmpty)
+                      '$localApp\\Programs\\Antigravity\\Antigravity.exe',
+                    if (progFiles.isNotEmpty)
+                      '$progFiles\\Antigravity\\Antigravity.exe',
+                  ])
+                : (Platform.isMacOS
+                      ? macPaths('Antigravity')
+                      : const <String>['/usr/bin/antigravity']),
+            defaultExit: 'US',
+          ),
+          (
+            id: 'cursor',
+            ownerId: 'aiide',
+            label: 'Cursor',
+            badge: 'Cu',
+            colVal: 0xFF4F46E5,
+            kind: 'vendor',
+            exes: const <String>['Cursor.exe', 'Cursor', 'cursor'],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (localApp.isNotEmpty)
+                      '$localApp\\Programs\\cursor\\Cursor.exe',
+                    if (progFiles.isNotEmpty) '$progFiles\\Cursor\\Cursor.exe',
+                  ])
+                : (Platform.isMacOS
+                      ? macPaths('Cursor')
+                      : const <String>['/usr/bin/cursor']),
+            defaultExit: 'US',
+          ),
+          (
+            id: 'windsurf',
+            ownerId: 'aiide',
+            label: 'Windsurf',
+            badge: 'Ws',
+            colVal: 0xFF0D9488,
+            kind: 'vendor',
+            exes: const <String>['Windsurf.exe', 'Windsurf', 'windsurf'],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (localApp.isNotEmpty)
+                      '$localApp\\Programs\\Windsurf\\Windsurf.exe',
+                    if (progFiles.isNotEmpty)
+                      '$progFiles\\Windsurf\\Windsurf.exe',
+                  ])
+                : (Platform.isMacOS
+                      ? macPaths('Windsurf')
+                      : const <String>['/usr/bin/windsurf']),
+            defaultExit: 'US',
+          ),
+          (
+            id: 'trae',
+            ownerId: 'aiide',
+            label: 'Trae',
+            badge: 'Tr',
+            colVal: 0xFF059669,
+            kind: 'vendor',
+            exes: const <String>['Trae.exe', 'Trae', 'trae'],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (localApp.isNotEmpty)
+                      '$localApp\\Programs\\Trae\\Trae.exe',
+                  ])
+                : (Platform.isMacOS ? macPaths('Trae') : const <String>[]),
+            defaultExit: 'US',
+          ),
+          (
+            id: 'chatgpt',
+            ownerId: 'openai',
+            label: 'ChatGPT',
+            badge: 'OA',
+            colVal: 0xFF059669,
+            kind: 'vendor',
+            exes: const <String>[
+              'ChatGPT.exe',
+              'ChatGPTDesktop.exe',
+              'ChatGPT',
+            ],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (localApp.isNotEmpty)
+                      '$localApp\\Programs\\ChatGPT\\ChatGPT.exe',
+                  ])
+                : (Platform.isMacOS ? macPaths('ChatGPT') : const <String>[]),
+            defaultExit: 'US',
+          ),
+          (
+            id: 'claude',
+            ownerId: 'anthropic',
+            label: 'Claude Desktop',
+            badge: 'Cl',
+            colVal: 0xFFD97706,
+            kind: 'vendor',
+            exes: const <String>['Claude.exe', 'claude.exe', 'Claude'],
+            candidates: Platform.isWindows
+                ? winPaths(<String>[
+                    if (localApp.isNotEmpty)
+                      '$localApp\\AnthropicClaude\\claude.exe',
+                    if (localApp.isNotEmpty)
+                      '$localApp\\Programs\\claude-desktop\\Claude.exe',
+                  ])
+                : (Platform.isMacOS ? macPaths('Claude') : const <String>[]),
+            defaultExit: 'US',
+          ),
+        ];
+
+    final out = <SplitLaunchTarget>[];
+    final seenIds = <String>{};
+    final seenPaths = <String>{};
+
+    for (final spec in knownSpecs) {
+      final matchedNodes = <OsProcNode>[
+        for (final e in spec.exes) ...?(byExe[e.toLowerCase()]),
+      ];
+      String? resolvedPath;
+      for (final n in matchedNodes) {
+        if (n.path.trim().isNotEmpty) {
+          final root = _normalizeDesktopAppRootPath(n.path);
+          if (Platform.isMacOS && root.endsWith('.app')
+              ? Directory(root).existsSync()
+              : File(root).existsSync()) {
+            resolvedPath = root;
+            break;
+          }
+        }
+      }
+      resolvedPath ??= _firstExistingBinary(spec.candidates);
+      if (resolvedPath == null) continue;
+      final normResolved = resolvedPath.replaceAll('/', '\\').toLowerCase();
+      if (!seenIds.add(spec.id) || !seenPaths.add(normResolved)) continue;
+      final pids = <int>{
+        for (final n in matchedNodes) n.pid,
+        for (final n in byPath[normResolved] ?? const <OsProcNode>[]) n.pid,
+      }.toList();
+      final brw = spec.kind == 'browser'
+          ? browserEnvs.where((b) => b.id == spec.ownerId).firstOrNull
+          : null;
+      final vnd = spec.kind == 'vendor'
+          ? vendors.where((v) => v.id == spec.ownerId).firstOrNull
+          : null;
+      final exitCode = spec.kind == 'browser'
+          ? (brw?.exit ?? spec.defaultExit)
+          : (vnd?.defEx ??
+                matchVendorProcess(spec.exes.first, resolvedPath)?.defEx ??
+                spec.defaultExit);
+      final targetEnabled = spec.kind == 'browser'
+          ? (brw?.enabled ?? false)
+          : (vnd?.enabled ?? true);
+      out.add((
+        id: spec.id,
+        label: spec.label,
+        badge: spec.badge,
+        colVal: spec.colVal,
+        kind: spec.kind,
+        ownerId: spec.ownerId,
+        enabled: targetEnabled,
+        exe: pkg_path.basename(resolvedPath),
+        path: resolvedPath,
+        exitCode: exitCode,
+        isRunning: pids.isNotEmpty,
+        pids: pids,
+      ));
+    }
+
+    for (final w in appRules) {
+      if (w.exit == 'DIRECT' || _isUnsafePath(w.dir)) continue;
+      final exeName = w.exe.trim();
+      if (exeName.isEmpty) continue;
+      final matched = byExe[exeName.toLowerCase()] ?? const <OsProcNode>[];
+      String? p = matched.where((n) => n.path.isNotEmpty).firstOrNull?.path;
+      if (p == null && w.dir.trim().isNotEmpty) {
+        final cand = pkg_path.join(w.dir.trim(), exeName);
+        if (File(cand).existsSync()) p = cand;
+      }
+      if (p == null || _isUnsafePath(p)) continue;
+      final root = _normalizeDesktopAppRootPath(p);
+      final norm = root.replaceAll('/', '\\').toLowerCase();
+      if (!seenPaths.add(norm)) continue;
+      final pids = <int>[for (final n in matched) n.pid];
+      out.add((
+        id: w.id,
+        label: w.label.isNotEmpty ? w.label : exeName,
+        badge: (exeName.length >= 2 ? exeName.substring(0, 2) : exeName)
+            .toUpperCase(),
+        colVal: 0xFF2563EB,
+        kind: 'app',
+        ownerId: w.id,
+        enabled: true,
+        exe: exeName,
+        path: root,
+        exitCode: w.exit,
+        isRunning: pids.isNotEmpty,
+        pids: pids,
+      ));
+    }
+    return out;
+  }
+
+  static Future<String> isolatedBrowserProfileDir(String browserId) async {
+    final safeId = browserId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final dir = Directory(
+      pkg_path.join(await appPath.homeDirPath, 'isolated_browsers', safeId),
+    );
+    if (!dir.existsSync()) {
+      await dir.create(recursive: true);
+    }
+    return dir.path;
+  }
+
+  static Future<({bool ok, String msg})> launchSplitTarget(
+    Ref ref,
+    SplitLaunchTarget target, {
+    bool restartIfRunning = false,
+  }) async {
+    if (_isUnsafePath(target.path)) {
+      return (ok: false, msg: '无效的应用路径');
+    }
+    final isBundle = Platform.isMacOS && target.path.endsWith('.app');
+    final exists = isBundle
+        ? Directory(target.path).existsSync()
+        : File(target.path).existsSync();
+    if (!exists) {
+      return (ok: false, msg: '未找到可执行文件：${target.path}');
+    }
+    if (!isRunning(ref)) {
+      await setRunning(ref, true);
+    }
+    if (restartIfRunning && target.isRunning && target.pids.isNotEmpty) {
+      final pidSet = target.pids.where((p) => p > 4).toSet();
+      for (final pid in pidSet) {
+        Process.killPid(pid);
+      }
+      for (var step = 0; step < 6 && pidSet.isNotEmpty; step++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        final alive = await scanOsProcessTree();
+        if (!alive.any((n) => pidSet.contains(n.pid))) break;
+      }
+    }
+    final port = effectiveScopedPort(ref);
+    String? profileDir;
+    if (target.kind == 'browser') {
+      profileDir = await isolatedBrowserProfileDir(target.id);
+      if (SplitTunnelConfig.isFirefoxLikeApp(target.exe)) {
+        await _writeFileAtomically(
+          File(pkg_path.join(profileDir, 'user.js')),
+          splitTunnel.buildFirefoxIsolatedUserJs(port),
+        );
+      }
+    }
+    final args = splitTunnel.buildScopedLaunchArgs(
+      exeOrId: target.exe,
+      port: port,
+      isolatedProfileDir: profileDir,
+    );
+    final env = <String, String>{
+      ...Platform.environment,
+      ...splitTunnel.buildScopedProcessEnv(port: port),
+    };
+    try {
+      final execTarget = isBundle
+          ? _macAppExecutableOrBundle(target.path)
+          : target.path;
+      if (Platform.isMacOS && execTarget.endsWith('.app')) {
+        await Process.start(
+          'open',
+          <String>[
+            '-na',
+            execTarget,
+            if (args.isNotEmpty) ...<String>['--args', ...args],
+          ],
+          mode: ProcessStartMode.detached,
+          environment: env,
+        );
+      } else {
+        await Process.start(
+          execTarget,
+          args,
+          mode: ProcessStartMode.detached,
+          environment: env,
+        );
+      }
+      final verb = target.kind == 'browser' ? '已打开隔离窗口' : '已按代理隔离启动';
+      final msg = '$verb：${target.label} (127.0.0.1:$port · 内网直连)';
+      showBannerMsg(msg, kind: 'success');
+      return (ok: true, msg: msg);
+    } catch (e) {
+      final msg = '启动 ${target.label} 失败：$e';
+      showBannerMsg(msg, kind: 'error');
+      return (ok: false, msg: msg);
+    }
+  }
+
+  static Future<({bool ok, String msg})> openScopedProxyTerminal(
+    Ref ref,
+  ) async {
+    if (!isRunning(ref)) {
+      await setRunning(ref, true);
+    }
+    final port = effectiveScopedPort(ref);
+    final env = <String, String>{
+      ...Platform.environment,
+      ...splitTunnel.buildScopedProcessEnv(port: port),
+    };
+    try {
+      if (Platform.isWindows) {
+        final promptCmd = splitTunnel.buildPowerShellPromptCommand(port: port);
+        await Process.start(
+          'cmd.exe',
+          <String>[
+            '/c',
+            'start',
+            'BlueClash AI Proxy Terminal',
+            'powershell.exe',
+            '-NoExit',
+            '-Command',
+            promptCmd,
+          ],
+          mode: ProcessStartMode.detached,
+          environment: env,
+        );
+      } else if (Platform.isMacOS) {
+        final cmd =
+            '${splitTunnel.buildCliEnvCommand(port: port, isWindows: false)}; clear; echo "BlueClash AI 隔离终端已就绪 -> 127.0.0.1:$port"';
+        await Process.start(
+          'osascript',
+          <String>[
+            '-e',
+            'tell application "Terminal" to do script "${cmd.replaceAll('"', '\\"')}"',
+            '-e',
+            'tell application "Terminal" to activate',
+          ],
+          mode: ProcessStartMode.detached,
+          environment: env,
+        );
+      } else {
+        return (ok: false, msg: '已注入 127.0.0.1:$port 代理环境变量');
+      }
+      final msg = '已打开 AI 隔离终端 (127.0.0.1:$port · 内网自动直连)';
+      showBannerMsg(msg, kind: 'success');
+      return (ok: true, msg: msg);
+    } catch (e) {
+      final msg = '打开终端失败：$e';
+      showBannerMsg(msg, kind: 'error');
+      return (ok: false, msg: msg);
+    }
+  }
+
+  static Future<bool> exportSplitLauncherShortcut(
+    Ref ref,
+    SplitLaunchTarget target,
+  ) async {
+    final port = effectiveScopedPort(ref);
+    String? profileDir;
+    if (target.kind == 'browser') {
+      profileDir = await isolatedBrowserProfileDir(target.id);
+      if (SplitTunnelConfig.isFirefoxLikeApp(target.exe)) {
+        await _writeFileAtomically(
+          File(pkg_path.join(profileDir, 'user.js')),
+          splitTunnel.buildFirefoxIsolatedUserJs(port),
+        );
+      }
+    }
+    final script = splitTunnel.buildIsolatedLauncherScript(
+      isWindows: Platform.isWindows,
+      isMacOS: Platform.isMacOS,
+      label: target.label,
+      exePath: target.path,
+      port: port,
+      isolatedProfileDir: profileDir,
+      wakeUri:
+          'blueclash://install-config?url=${Uri.encodeComponent('https://bc.wakeup/start?mode=direct_start')}',
+    );
+    if (script.isEmpty) return false;
+    final cleanLabel = target.label.replaceAll(
+      RegExp('[^\\u4e00-\\u9fffA-Za-z0-9_-]'),
+      '',
+    );
+    final ext = Platform.isWindows
+        ? 'cmd'
+        : (Platform.isMacOS ? 'command' : 'sh');
+    final uri = await picker.saveFile(
+      'BlueClash-隔离-${cleanLabel.isEmpty ? 'App' : cleanLabel}.$ext',
+      Uint8List.fromList(utf8.encode(script)),
+    );
+    if (uri != null) {
+      showBannerMsg('已导出桌面专属代理启动脚本（双击即可仅对该软件生效）', kind: 'success');
+      return true;
+    }
+    return false;
+  }
+
+  static Future<({bool ok, String msg, SplitLaunchTarget? target})>
+  pickAndRegisterSplitApp(Ref ref, {String exitCode = 'US'}) async {
+    try {
+      final picked = await FilePicker.pickFile(
+        type: Platform.isWindows ? FileType.custom : FileType.any,
+        allowedExtensions: Platform.isWindows
+            ? const <String>['exe', 'cmd', 'bat']
+            : null,
+      );
+      final rawPath = picked?.path?.trim() ?? '';
+      if (rawPath.isEmpty) return (ok: false, msg: '', target: null);
+      final p = _normalizeDesktopAppRootPath(rawPath);
+      if (_isUnsafePath(p)) {
+        return (ok: false, msg: '不支持的路径：$p', target: null);
+      }
+      final exe = pkg_path.basename(p);
+      final label = pkg_path.basenameWithoutExtension(p);
+      final dir = safeDir(p);
+      final id = 'exe:${exe.toLowerCase()}';
+      final next = <AppRuleEntry>[
+        (id: id, label: label, exe: exe, dir: dir, pkg: '', exit: exitCode),
+        for (final w in appRules)
+          if (w.id != id && w.exe.toLowerCase() != exe.toLowerCase()) w,
+      ];
+      await saveAppRules(ref, next);
+      final target = (
+        id: id,
+        label: label,
+        badge: (label.length >= 2 ? label.substring(0, 2) : label)
+            .toUpperCase(),
+        colVal: 0xFF2563EB,
+        kind: 'app',
+        ownerId: id,
+        enabled: true,
+        exe: exe,
+        path: p,
+        exitCode: exitCode,
+        isRunning: false,
+        pids: const <int>[],
+      );
+      return (
+        ok: true,
+        msg: '已添加 $label → ${regLblOf(exitCode)}',
+        target: target,
+      );
+    } catch (e) {
+      return (ok: false, msg: '选择应用失败：$e', target: null);
+    }
   }
 
   static const int maxQrBackupDecompressedBytes = 2 * 1024 * 1024;

@@ -1959,8 +1959,12 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
   String _wakeQ = '';
   final _wakeSearchCtrl = TextEditingController(),
       _wakeSearchFocus = FocusNode();
-  bool _stExpanded = false, _stYamlOpen = false, _stSuggestOverseas = false;
+  bool _stExpanded = false,
+      _stYamlOpen = false,
+      _stSuggestOverseas = false,
+      _splitTargetsBusy = false;
   String _stErr = '';
+  List<SplitLaunchTarget> _splitTargets = const <SplitLaunchTarget>[];
   final _stYamlCtrl = TextEditingController(), _stYamlFocus = FocusNode();
   final _stCidrCtrl = TextEditingController(), _stCidrFocus = FocusNode();
   final _stDomainCtrl = TextEditingController(), _stDomainFocus = FocusNode();
@@ -2154,6 +2158,9 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
+        if (!Platform.isAndroid && !Platform.isIOS) {
+          unawaited(_refreshSplitTargets());
+        }
         _autoUpdTimer?.cancel();
         _autoUpdTimer = Timer(const Duration(seconds: 3), () {
           if (!mounted) return;
@@ -3494,13 +3501,18 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     final dk = _isDk(c);
     Widget? trailing;
     if (_bTab == 0) {
-      final modeLbl = switch (st.fbMode) {
-        FallbackMode.direct => '全局直连',
-        FallbackMode.overseas => '海外代理 · ${st.reg}',
-        FallbackMode.proxy => '代理分流 · ${st.reg}',
-      };
+      final ptOn = _FB.splitTunnel.enabled;
+      final modeLbl = ptOn
+          ? '内网穿透 · 仅白名单'
+          : switch (st.fbMode) {
+              FallbackMode.direct => '全局直连',
+              FallbackMode.overseas => '海外代理 · ${st.reg}',
+              FallbackMode.proxy => '代理分流 · ${st.reg}',
+            };
       final modeCol = !run
           ? _cN
+          : ptOn
+          ? _cP
           : switch (st.fbMode) {
               FallbackMode.direct => _cD,
               FallbackMode.overseas => _cB,
@@ -3511,7 +3523,15 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
           behavior: _hOp,
           onTap: () {
             HapticFeedback.selectionClick();
-            unawaited(ref.read(guardianProvider.notifier).cycleFbMode());
+            if (ptOn) {
+              _upd(() {
+                _prevTab = _bTab;
+                _bTab = 7;
+                _setSect = 'sys';
+              });
+            } else {
+              unawaited(ref.read(guardianProvider.notifier).cycleFbMode());
+            }
           },
           child: DecoratedBox(
             decoration: _rBox(
@@ -3532,7 +3552,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                       child: const SizedBox.square(dimension: 6.5),
                     ),
                     Text(
-                      '${tunOn ? "TUN · " : ""}$modeLbl',
+                      '${!ptOn && tunOn ? "TUN · " : ""}$modeLbl',
                       style: _sC2(c).copyWith(color: modeCol),
                     ),
                   ],
@@ -3911,7 +3931,15 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
           case 7:
             tRef.watch(
               guardianProvider.select(
-                (s) => _setSect == 'wakeup' ? s.catalogApps.length : 0,
+                (s) => (
+                  _setSect == 'wakeup' ? s.catalogApps.length : 0,
+                  s.vendors,
+                  s.browserEnvs,
+                  s.appRules,
+                  s.fbMode,
+                  s.reg,
+                  s.regs,
+                ),
               ),
             );
             return _buildSettingsPage(
@@ -3939,6 +3967,9 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                   s.disabledSubs,
                   s.subNodeCnts,
                   s.countrySubPref,
+                  s.vendors,
+                  s.browserEnvs,
+                  s.appRules,
                 ),
               ),
             );

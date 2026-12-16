@@ -633,6 +633,7 @@ class SetupAction extends _$SetupAction {
       rawConfig = BlueClashBridge.applyCfg(
         rawConfig,
         injectedProviderKeys: injected.proxies.keys,
+        mixedPort: patchConfig.mixedPort,
       );
       patchConfig = patchConfig.copyWith(
         mode: Mode.rule,

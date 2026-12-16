@@ -397,13 +397,18 @@ extension GuardianCoreExt on GuardianNotifier {
     String host,
     String reason,
   ) async {
-    if (!_B.autoHeal || !_pub4(ip) || _hlSn.contains(ip)) {
+    if (!_B.autoHeal ||
+        (!Platform.isAndroid && _B.splitTunnel.usesDesktopPortOnly) ||
+        !_pub4(ip) ||
+        _hlSn.contains(ip)) {
+      return;
+    }
+    final ipCc = _B.lookupIpSync(ip);
+    if (ipCc == 'CN' || ipCc == 'ANYCAST') {
       return;
     }
     if (_B.findAppRule(proc, path)?.exit == 'DIRECT') return;
-    final target =
-        _B.matchV(proc, path, host) ??
-        _B.vendors.where((v) => v.enabled).firstOrNull;
+    final target = _B.matchV(proc, path, host);
     if (target == null || !target.enabled) return;
     _hlSn.add(ip);
     _B.vendors = <VendorSpec>[
