@@ -758,16 +758,25 @@ extension GuardianCoreExt on GuardianNotifier {
     bool lockReg,
   ) async {
     final fresh = pool.where((n) => !_cooling(n)).toList();
-    final batch = (fresh.isNotEmpty ? fresh : pool).take(16).toList();
+    final orderedFresh = _B.prioritizeNodesForIoa(fresh);
+    final orderedPool = _B.prioritizeNodesForIoa(pool);
+    final batch = (orderedFresh.isNotEmpty ? orderedFresh : orderedPool)
+        .take(16)
+        .toList();
     if (batch.isEmpty) return null;
     final metas = await _resB(batch);
-    batch.sort(
-      (a, b) => _tier(
+    batch.sort((a, b) {
+      if (_B.lastDetectedIoaRunning) {
+        final ua = _B.isUdpOnlyProxyName(a) ? 1 : 0;
+        final ub = _B.isUdpOnlyProxyName(b) ? 1 : 0;
+        if (ua != ub) return ua.compareTo(ub);
+      }
+      return _tier(
         refM,
         metas[a]!,
         tr,
-      ).$1.index.compareTo(_tier(refM, metas[b]!, tr).$1.index),
-    );
+      ).$1.index.compareTo(_tier(refM, metas[b]!, tr).$1.index);
+    });
     final lim = _B.limitMs;
     final cands = batch.take(12).toList();
     final prb = <(String, int)>[];
@@ -794,11 +803,16 @@ extension GuardianCoreExt on GuardianNotifier {
       ok.add((n, ms, m, t, det));
     }
     if (ok.isEmpty) return null;
-    ok.sort(
-      (a, b) => a.$4.index != b.$4.index
+    ok.sort((a, b) {
+      if (_B.lastDetectedIoaRunning) {
+        final ua = _B.isUdpOnlyProxyName(a.$1) ? 1 : 0;
+        final ub = _B.isUdpOnlyProxyName(b.$1) ? 1 : 0;
+        if (ua != ub) return ua.compareTo(ub);
+      }
+      return a.$4.index != b.$4.index
           ? a.$4.index.compareTo(b.$4.index)
-          : a.$2.compareTo(b.$2),
-    );
+          : a.$2.compareTo(b.$2);
+    });
     return ok.first;
   }
 
@@ -1897,9 +1911,8 @@ extension GuardianCoreExt on GuardianNotifier {
     bool manual,
     int gen,
   ) async {
-    final hiNodes = _B.orderNodesBySubPref(
-      rc,
-      allRNs.where((n) => _pm(n).rc == rc),
+    final hiNodes = _B.prioritizeNodesForIoa(
+      _B.orderNodesBySubPref(rc, allRNs.where((n) => _pm(n).rc == rc)),
     );
     if (hiNodes.isEmpty) return false;
     if (await _foRecover(

@@ -3020,20 +3020,27 @@ class BlueClashBridge {
     required List<String> candidates,
     VoidCallback? onProgress,
   }) async {
-    if (whoamiRunning || !isRunning(ref) || candidates.isEmpty) return 0;
+    final cleanCandidates = prioritizeNodesForIoa(
+      candidates.where((n) => !isIoaFallbackProxyName(n)),
+    );
+    if (whoamiRunning || !isRunning(ref) || cleanCandidates.isEmpty) return 0;
     whoamiRunning = true;
     whoamiDone = 0;
-    whoamiTotal = candidates.length;
+    whoamiTotal = cleanCandidates.length;
     onProgress?.call();
     var updated = 0;
     try {
       await ensureGeoIpLoaded();
       final mp = _detectMixedPort(ref);
+      final geoPort = effectiveScopedPort(ref);
       final dMap = <String, int>{};
-      for (var i = 0; i < candidates.length; i += 8) {
-        final batch = candidates.skip(i).take(8).toList();
+      for (var i = 0; i < cleanCandidates.length; i += 8) {
+        final batch = cleanCandidates.skip(i).take(8).toList();
         final rs = await Future.wait(
           batch.map((n) async {
+            if (lastDetectedIoaRunning && isUdpOnlyProxyName(n)) {
+              return -1;
+            }
             try {
               final r = await _whoamiGate.run(
                 () => ref
@@ -3058,18 +3065,20 @@ class BlueClashBridge {
         }
       }
       final alive = <String>[
-        for (final n in candidates)
+        for (final n in cleanCandidates)
           if ((dMap[n] ?? 0) > 0) n,
       ];
       final dead = <String>[
-        for (final n in candidates)
-          if ((dMap[n] ?? 0) <= 0) n,
+        for (final n in cleanCandidates)
+          if ((dMap[n] ?? 0) <= 0 &&
+              !(lastDetectedIoaRunning && isUdpOnlyProxyName(n)))
+            n,
       ];
       final queue = <String>[
         ...alive,
         if (alive.isEmpty || dead.length <= 16) ...dead,
       ];
-      final skipped = candidates.length - queue.length;
+      final skipped = cleanCandidates.length - queue.length;
       if (skipped > 0) {
         whoamiDone = skipped;
         onProgress?.call();
@@ -3159,7 +3168,12 @@ class BlueClashBridge {
       await Future.wait(<Future<void>>[for (var k = 0; k < 4; k++) worker(k)]);
       if (hitIps.isNotEmpty) {
         final uniq = hitIps.values.toSet();
-        await fetchOnlineGeoBatch(uniq, proxyPort: mp, force: true, limit: 200);
+        await fetchOnlineGeoBatch(
+          uniq,
+          proxyPort: geoPort,
+          force: true,
+          limit: 200,
+        );
         await scanGeoDatBatch(uniq);
         hitIps.forEach((nm, exIp) {
           var cc = ipGeoCache[exIp] ?? '';
@@ -3324,6 +3338,98 @@ class BlueClashBridge {
   static final Set<String> cfgRegs = <String>{};
   static final Map<String, String> dynRegLbls = <String, String>{};
   static List<(String, String)> cfgProxyNodes = const <(String, String)>[];
+  static final Map<String, String> proxyTypeByName = <String, String>{};
+  static final Set<String> udpOnlyProxyNames = <String>{};
+
+  static const Set<String> _udpOnlyProxyTypes = <String>{
+    'hysteria',
+    'hysteria2',
+    'hy2',
+    'tuic',
+    'wireguard',
+    'wg',
+    'shadowquic',
+    'masque',
+  };
+
+  static bool isUdpOnlyProxyType(String rawType) {
+    final t = rawType.trim().toLowerCase();
+    return t.isNotEmpty && _udpOnlyProxyTypes.contains(t);
+  }
+
+  static bool isUdpOnlyProxyMap(Map p) {
+    final t = '${p['type'] ?? ''}'.trim().toLowerCase();
+    if (_udpOnlyProxyTypes.contains(t)) return true;
+    final net = '${p['network'] ?? p['transport'] ?? ''}'.trim().toLowerCase();
+    if (net == 'quic' || net == 'kcp' || net == 'mkcp') return true;
+    if (t == 'mieru' && net == 'udp') return true;
+    return false;
+  }
+
+  static bool isUdpOnlyProxyName(String name) =>
+      udpOnlyProxyNames.contains(name);
+
+  static bool isIoaFallbackProxyName(String name) =>
+      name.isNotEmpty &&
+      (name == ioaHttpFallbackName ||
+          (activeIoaFallbackProxyName.isNotEmpty &&
+              name == activeIoaFallbackProxyName));
+
+  static void recordProxyTypeFromMap(String name, Map p) {
+    final t = '${p['type'] ?? ''}'.trim().toLowerCase();
+    if (t.isNotEmpty) proxyTypeByName[name] = t;
+    if (isUdpOnlyProxyMap(p)) {
+      udpOnlyProxyNames.add(name);
+    } else {
+      udpOnlyProxyNames.remove(name);
+    }
+  }
+
+  static void syncProxyTypesFromGroups(Ref ref) {
+    try {
+      for (final g in ref.read(groupsProvider)) {
+        for (final p in g.all) {
+          final nm = p.name.trim();
+          final tp = p.type.trim().toLowerCase();
+          if (nm.isEmpty || tp.isEmpty) continue;
+          if (!proxyTypeByName.containsKey(nm)) {
+            proxyTypeByName[nm] = tp;
+          }
+          if (isUdpOnlyProxyType(tp)) {
+            udpOnlyProxyNames.add(nm);
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  static List<String> prioritizeNodesForIoa(Iterable<String> nodes) {
+    final list = nodes.toList();
+    if (!lastDetectedIoaRunning || list.length <= 1) return list;
+    final nonUdp = <String>[];
+    final udp = <String>[];
+    for (final n in list) {
+      if (isUdpOnlyProxyName(n)) {
+        udp.add(n);
+      } else {
+        nonUdp.add(n);
+      }
+    }
+    if (nonUdp.isEmpty || udp.isEmpty) return list;
+    return <String>[...nonUdp, ...udp];
+  }
+
+  static void syncHttpProxyPortOverride() {
+    BlueClashHttpOverrides.localProxyPortOverride = (int mixedPort) {
+      if (!Platform.isAndroid &&
+          !Platform.isIOS &&
+          simpleTakeover &&
+          splitTunnel.usesDesktopPortOnly) {
+        return SplitTunnelConfig.scopedProxyPortOf(mixedPort);
+      }
+      return mixedPort;
+    };
+  }
 
   static bool providerNodesPending = false;
   static bool get hasStartableNodes =>
@@ -3773,6 +3879,8 @@ class BlueClashBridge {
         mergedSubProviders = const <String, Map<String, dynamic>>{};
         nodeSubId.clear();
         fpSubId.clear();
+        proxyTypeByName.clear();
+        udpOnlyProxyNames.clear();
         cfgRegs.clear();
         _lastDiskSig = '';
         return hadAny;
@@ -3833,6 +3941,8 @@ class BlueClashBridge {
       primaryMergedSubId = curId;
       nodeSubId.clear();
       fpSubId.clear();
+      proxyTypeByName.clear();
+      udpOnlyProxyNames.clear();
       final allNodes = <(String, String)>[];
       final seenNodeNames = <String>{};
       final seenFps = <String>{};
@@ -3887,6 +3997,7 @@ class BlueClashBridge {
           fpSubId[fp] = pid;
           nodeSubId[nm] = pid;
           proxyFpByName[nm] = fp;
+          recordProxyTypeFromMap(nm, rawP);
           allNodes.add((nm, sv));
           if (!isPrim) {
             final cp = Map<String, dynamic>.from(rawP);
@@ -5783,8 +5894,12 @@ class BlueClashBridge {
     } catch (_) {
     } finally {
       autoCompanion = true;
+      syncHttpProxyPortOverride();
       unawaited(SkinAssetPackManager.loadFromDisk());
       await ensureGeoIpLoaded();
+      if (!Platform.isAndroid && !Platform.isIOS) {
+        await refreshIoaEnvironment();
+      }
       if (sanitizeLoadedSplitState()) {
         unawaited(savePrefs());
       }
@@ -6501,10 +6616,33 @@ class BlueClashBridge {
     return out;
   }
 
+  static const Set<String> _ioaBlockedDnsHosts = <String>{
+    '223.5.5.5',
+    '8.8.8.8',
+    '1.0.0.1',
+  };
+
+  static bool _isIoaBlockedDnsServer(String raw) {
+    var s = raw.trim();
+    if (s.isEmpty) return false;
+    final hash = s.indexOf('#');
+    if (hash >= 0) s = s.substring(0, hash).trim();
+    final scheme = s.indexOf('://');
+    if (scheme >= 0) s = s.substring(scheme + 3);
+    final slash = s.indexOf('/');
+    if (slash >= 0) s = s.substring(0, slash);
+    final colon = s.lastIndexOf(':');
+    if (colon > 0 && !s.contains(']')) {
+      s = s.substring(0, colon);
+    }
+    return _ioaBlockedDnsHosts.contains(s.trim());
+  }
+
   @visibleForTesting
   static Map<String, dynamic> sanitizeDnsConfig(
     Map<String, dynamic> rawDns, {
     required Set<String> validOutbounds,
+    bool ioaActive = false,
   }) {
     final dns = Map<String, dynamic>.from(rawDns);
     String rewriteServer(String raw) {
@@ -6526,11 +6664,13 @@ class BlueClashBridge {
       return changed ? '$prefix#${parts.join('&')}' : raw;
     }
 
-    List<String>? cleanServerList(dynamic raw) {
+    List<String>? cleanServerList(dynamic raw, {bool filterBlocked = false}) {
       if (raw is! List) return null;
       return <String>[
         for (final item in raw)
-          if ('$item'.trim().isNotEmpty) rewriteServer('$item'.trim()),
+          if ('$item'.trim().isNotEmpty &&
+              (!filterBlocked || !_isIoaBlockedDnsServer('$item')))
+            rewriteServer('$item'.trim()),
       ];
     }
 
@@ -6564,15 +6704,29 @@ class BlueClashBridge {
     }
 
     for (final k in const <String>[
+      'default-nameserver',
       'nameserver',
       'fallback',
       'proxy-server-nameserver',
       'direct-nameserver',
     ]) {
-      final cleaned = cleanServerList(dns[k]);
+      final cleaned = cleanServerList(dns[k], filterBlocked: ioaActive);
       if (cleaned != null) dns[k] = cleaned;
     }
-    if (dns['default-nameserver'] is List &&
+    if (ioaActive) {
+      dns['ipv6'] = false;
+      final defList = dns['default-nameserver'];
+      if (defList is! List || defList.isEmpty) {
+        dns['default-nameserver'] = <String>['119.29.29.29', '114.114.114.114'];
+      }
+      final nsList = dns['nameserver'];
+      if (nsList is! List || nsList.isEmpty) {
+        dns['nameserver'] = <String>[
+          'https://doh.pub/dns-query',
+          'https://dns.alidns.com/dns-query',
+        ];
+      }
+    } else if (dns['default-nameserver'] is List &&
         (dns['default-nameserver'] as List).isEmpty) {
       dns.remove('default-nameserver');
     }
@@ -6624,10 +6778,17 @@ class BlueClashBridge {
     Map<String, dynamic> rawConfig, {
     Iterable<String> injectedProviderKeys = const <String>[],
     int? mixedPort,
+    bool allowIpv6Override = false,
   }) {
     final cfg = Map<String, dynamic>.from(rawConfig)
       ..remove('rule-providers')
       ..remove('sub-rules');
+    final forceDisableIpv6 =
+        splitTunnel.enabled ||
+        (!allowIpv6Override && (lastDetectedIoaRunning || simpleTakeover));
+    if (forceDisableIpv6) {
+      cfg['ipv6'] = false;
+    }
     final rawMixed = rawConfig['mixed-port'];
     final effMixedPort = (mixedPort != null && mixedPort > 0)
         ? mixedPort
@@ -6737,6 +6898,7 @@ class BlueClashBridge {
           final fp = _proxyFp(p);
           seenPxFps.add(fp);
           proxyFpByName[nm] = fp;
+          recordProxyTypeFromMap(nm, p);
           final pid = fpSubId[fp] ?? (nodeSubId[nm] ?? primaryMergedSubId);
           if (pid > 0) nodeSubId[nm] = pid;
           mergedPxList.add(Map<String, dynamic>.from(p));
@@ -6769,6 +6931,7 @@ class BlueClashBridge {
         }
         seenPxFps.add(fp);
         proxyFpByName[nm] = fp;
+        recordProxyTypeFromMap(nm, cleanP);
         if (subPid > 0) nodeSubId[nm] = subPid;
         mergedPxList.add(cleanP);
       }
@@ -6787,7 +6950,9 @@ class BlueClashBridge {
       }
     }
     for (final rcKey in byR.keys.toList()) {
-      byR[rcKey] = orderNodesBySubPref(rcKey, byR[rcKey]!);
+      byR[rcKey] = prioritizeNodesForIoa(
+        orderNodesBySubPref(rcKey, byR[rcKey]!),
+      );
     }
     if (byR.isNotEmpty) {
       cfgRegs
@@ -6808,6 +6973,46 @@ class BlueClashBridge {
       for (final cv in vendors)
         if (cv.id.startsWith('custom_')) custCatGroup(cv.id),
     };
+
+    var ioaFallback = '';
+    if (!Platform.isAndroid &&
+        !Platform.isIOS &&
+        lastDetectedIoaRunning &&
+        lastDetectedIoaHttpPort > 0) {
+      var cand = ioaHttpFallbackName;
+      var seq = 2;
+      while (seenPxNms.contains(cand) ||
+          managedNames.contains(cand) ||
+          builtInOutbounds.contains(cand.toUpperCase())) {
+        cand = '$ioaHttpFallbackName #$seq';
+        seq++;
+      }
+      seenPxNms.add(cand);
+      ioaFallback = cand;
+      final fbNode = <String, dynamic>{
+        'name': cand,
+        'type': 'http',
+        'server': '127.0.0.1',
+        'port': lastDetectedIoaHttpPort,
+        'udp': false,
+      };
+      mergedPxList.add(fbNode);
+      recordProxyTypeFromMap(cand, fbNode);
+    }
+    activeIoaFallbackProxyName = ioaFallback;
+
+    final tcpUIn = lastDetectedIoaRunning
+        ? <String>[
+            for (final n in uIn)
+              if (!isUdpOnlyProxyName(n)) n,
+          ]
+        : uIn;
+    final udpUIn = lastDetectedIoaRunning
+        ? <String>[
+            for (final n in uIn)
+              if (isUdpOnlyProxyName(n)) n,
+          ]
+        : const <String>[];
 
     var origG = <Map<String, dynamic>>[];
     if (!skipRawBase && cfg['proxy-groups'] is List) {
@@ -6893,9 +7098,39 @@ class BlueClashBridge {
         dStk != null &&
         uIn.contains(dStk) &&
         (prefHubNs.isEmpty || prefHubNs.contains(dStk));
-    final hubProxies = uIn.isNotEmpty
-        ? dedup(<String>[if (keepHubStk) dStk, ...pNs, ...uIn, 'DIRECT'])
-        : dedup(<String>[if (fbOrig != null) fbOrig, 'DIRECT']);
+    final tcpPNs = lastDetectedIoaRunning
+        ? <String>[
+            for (final n in pNs)
+              if (!isUdpOnlyProxyName(n)) n,
+          ]
+        : pNs;
+    final udpPNs = lastDetectedIoaRunning
+        ? <String>[
+            for (final n in pNs)
+              if (isUdpOnlyProxyName(n)) n,
+          ]
+        : const <String>[];
+    final keepSafeHubStk =
+        keepHubStk && (!lastDetectedIoaRunning || !isUdpOnlyProxyName(dStk));
+    final hubProxies = lastDetectedIoaRunning
+        ? (uIn.isNotEmpty
+              ? dedup(<String>[
+                  if (keepSafeHubStk) dStk,
+                  ...tcpPNs,
+                  ...tcpUIn,
+                  if (ioaFallback.isNotEmpty) ioaFallback,
+                  'DIRECT',
+                  ...udpPNs,
+                  ...udpUIn,
+                ])
+              : dedup(<String>[
+                  ?fbOrig,
+                  if (ioaFallback.isNotEmpty) ioaFallback,
+                  'DIRECT',
+                ]))
+        : (uIn.isNotEmpty
+              ? dedup(<String>[if (keepHubStk) dStk, ...pNs, ...uIn, 'DIRECT'])
+              : dedup(<String>[?fbOrig, 'DIRECT']));
     const infoExcludeRx =
         '(?i)(剩余流量|距离下次|到期|有效期|官网|群组|公告|重置|客服|traffic:|expire:)';
     Map<String, dynamic> buildHubGroup() {
@@ -6919,9 +7154,32 @@ class BlueClashBridge {
           st != null &&
           uIn.contains(st) &&
           (prefRNs.isEmpty || prefRNs.contains(st));
-      final list = rNs.isNotEmpty
-          ? dedup(<String>[if (keepSt) st, ...rNs, hubGroup, ...uIn])
-          : dedup(<String>[if (keepSt) st, hubGroup, ...uIn]);
+      final List<String> list;
+      if (lastDetectedIoaRunning) {
+        final tcpRNs = <String>[
+          for (final n in rNs)
+            if (!isUdpOnlyProxyName(n)) n,
+        ];
+        final udpRNs = <String>[
+          for (final n in rNs)
+            if (isUdpOnlyProxyName(n)) n,
+        ];
+        final keepSafeSt = keepSt && !isUdpOnlyProxyName(st);
+        list = dedup(<String>[
+          if (keepSafeSt) st,
+          ...tcpRNs,
+          hubGroup,
+          ...tcpUIn,
+          if (ioaFallback.isNotEmpty) ioaFallback,
+          'DIRECT',
+          ...udpRNs,
+          ...udpUIn,
+        ]);
+      } else {
+        list = rNs.isNotEmpty
+            ? dedup(<String>[if (keepSt) st, ...rNs, hubGroup, ...uIn])
+            : dedup(<String>[if (keepSt) st, hubGroup, ...uIn]);
+      }
       final m = <String, dynamic>{
         'name': regGroup(rc),
         'type': 'select',
@@ -6935,12 +7193,26 @@ class BlueClashBridge {
     }
 
     Map<String, dynamic> buildProbeGroup(int slot) {
+      final List<String> proxies;
+      if (lastDetectedIoaRunning) {
+        proxies = (tcpUIn.isNotEmpty || ioaFallback.isNotEmpty)
+            ? dedup(<String>[
+                hubGroup,
+                ...tcpUIn,
+                if (ioaFallback.isNotEmpty) ioaFallback,
+                'DIRECT',
+                ...udpUIn,
+              ])
+            : dedup(<String>['DIRECT', hubGroup, ...udpUIn]);
+      } else {
+        proxies = uIn.isNotEmpty
+            ? dedup(<String>[hubGroup, ...uIn, 'DIRECT'])
+            : <String>[hubGroup, 'DIRECT'];
+      }
       final m = <String, dynamic>{
         'name': probeGroupAt(slot),
         'type': 'select',
-        'proxies': uIn.isNotEmpty
-            ? dedup(<String>[hubGroup, ...uIn, 'DIRECT'])
-            : <String>[hubGroup, 'DIRECT'],
+        'proxies': proxies,
       };
       if (provKeys.isNotEmpty) {
         m['use'] = provKeys;
@@ -6951,7 +7223,7 @@ class BlueClashBridge {
 
     Map<String, dynamic> buildWlCountryGroup(String rc) {
       final chain = <String>[rc, ...?(countryExtraRoutes[rc])];
-      final cNs = dedup(<String>[
+      final rawCNs = dedup(<String>[
         for (final c in chain) ...<String>[
           if (stkNs[c] != null &&
               uIn.contains(stkNs[c]!) &&
@@ -6968,13 +7240,32 @@ class BlueClashBridge {
           if (mSet.contains(c)) regGroup(c),
         hubGroup,
       ]);
+      final List<String> proxies;
+      if (lastDetectedIoaRunning && rawCNs.isNotEmpty) {
+        final tcpCNs = <String>[
+          for (final n in rawCNs)
+            if (!isUdpOnlyProxyName(n)) n,
+        ];
+        final udpCNs = <String>[
+          for (final n in rawCNs)
+            if (isUdpOnlyProxyName(n)) n,
+        ];
+        proxies = dedup(<String>[
+          ...tcpCNs,
+          if (tcpCNs.isEmpty && ioaFallback.isNotEmpty) ioaFallback,
+          if (tcpCNs.isEmpty) ...fbChain,
+          ...udpCNs,
+        ]);
+      } else {
+        proxies = rawCNs.isNotEmpty ? rawCNs : fbChain;
+      }
       return <String, dynamic>{
         'name': wlCountryGroup(rc),
         'type': isLow ? 'url-test' : 'fallback',
         'url': probeUrl,
         'interval': isLow ? 180 : 120,
         if (isLow) 'tolerance': 25,
-        'proxies': cNs.isNotEmpty ? cNs : fbChain,
+        'proxies': proxies,
       };
     }
 
@@ -7065,6 +7356,7 @@ class BlueClashBridge {
       cfg['dns'] = sanitizeDnsConfig(
         Map<String, dynamic>.from(cfg['dns'] as Map),
         validOutbounds: validOutbounds,
+        ioaActive: !splitTunnel.enabled && lastDetectedIoaRunning,
       );
     }
 
@@ -7251,6 +7543,7 @@ class BlueClashBridge {
     bool onDisableTransition = false,
     bool allowRunningAndroidUpdate = false,
   }) {
+    syncHttpProxyPortOverride();
     final cfg = splitTunnel;
     try {
       final curTun = ref.read(patchClashConfigProvider).tun;
@@ -8931,7 +9224,24 @@ class BlueClashBridge {
     showBannerMsg('已复制联动唤醒链接', kind: 'success');
   }
 
+  static const List<int> ioaCandidateHttpPorts = <int>[
+    12639,
+    12649,
+    12679,
+    12759,
+    12769,
+  ];
+  static const String ioaHttpFallbackName = '🎯 iOA-本地代理';
   static bool lastDetectedIoaRunning = false;
+  static int lastDetectedIoaHttpPort = 0;
+  static String activeIoaFallbackProxyName = '';
+  static DateTime? _lastIoaProbeAt;
+
+  @visibleForTesting
+  static Future<List<OsProcNode>> Function()? ioaProcessScannerOverride;
+
+  @visibleForTesting
+  static Future<bool> Function(int port)? ioaPortProbeOverride;
 
   static final RegExp _corpIoaProcRx = RegExp(
     r'^(ioa.*|ngnclient.*|smartvpn.*|fullmesh.*)(\.exe)?$',
@@ -8941,6 +9251,97 @@ class BlueClashBridge {
   static bool isCorpIoaProcess(String rawExe) {
     final p = rawExe.trim().split(RegExp(r'[/\\]')).last;
     return p.isNotEmpty && _corpIoaProcRx.hasMatch(p);
+  }
+
+  static Future<bool> _probeLocalTcpPort(int port) async {
+    final override = ioaPortProbeOverride;
+    if (override != null) {
+      try {
+        return await override(port);
+      } catch (_) {
+        return false;
+      }
+    }
+    if (safeModeBuild ||
+        port <= 0 ||
+        Platform.isAndroid ||
+        Platform.isIOS ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return false;
+    }
+    try {
+      final sock = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        port,
+        timeout: const Duration(milliseconds: 220),
+      );
+      sock.destroy();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<int> probeIoaLocalHttpPort() async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      lastDetectedIoaHttpPort = 0;
+      return 0;
+    }
+    final results = await Future.wait<bool>(
+      ioaCandidateHttpPorts.map(_probeLocalTcpPort),
+    );
+    for (var i = 0; i < ioaCandidateHttpPorts.length; i++) {
+      if (results[i]) {
+        lastDetectedIoaHttpPort = ioaCandidateHttpPorts[i];
+        return lastDetectedIoaHttpPort;
+      }
+    }
+    lastDetectedIoaHttpPort = 0;
+    return 0;
+  }
+
+  static Future<({bool ioaRunning, int httpPort})> refreshIoaEnvironment({
+    bool force = false,
+    Duration maxAge = const Duration(seconds: 5),
+  }) async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      lastDetectedIoaRunning = false;
+      lastDetectedIoaHttpPort = 0;
+      return (ioaRunning: false, httpPort: 0);
+    }
+    final now = DateTime.now();
+    if (!force &&
+        _lastIoaProbeAt != null &&
+        now.difference(_lastIoaProbeAt!) < maxAge) {
+      return (
+        ioaRunning: lastDetectedIoaRunning,
+        httpPort: lastDetectedIoaHttpPort,
+      );
+    }
+    _lastIoaProbeAt = now;
+    if (ioaProcessScannerOverride != null) {
+      try {
+        final procs = await ioaProcessScannerOverride!();
+        lastDetectedIoaRunning = procs.any((p) => isCorpIoaProcess(p.exe));
+      } catch (_) {
+        lastDetectedIoaRunning = false;
+      }
+    } else if (!safeModeBuild &&
+        !Platform.environment.containsKey('FLUTTER_TEST')) {
+      try {
+        final procs = await scanOsProcessTree();
+        lastDetectedIoaRunning = procs.any((p) => isCorpIoaProcess(p.exe));
+      } catch (_) {}
+    }
+    if (lastDetectedIoaRunning) {
+      await probeIoaLocalHttpPort();
+    } else {
+      lastDetectedIoaHttpPort = 0;
+    }
+    return (
+      ioaRunning: lastDetectedIoaRunning,
+      httpPort: lastDetectedIoaHttpPort,
+    );
   }
 
   static int effectiveScopedPort(Ref ref) {
@@ -8998,8 +9399,16 @@ class BlueClashBridge {
   static Future<List<SplitLaunchTarget>> discoverDesktopSplitTargets() async {
     if (Platform.isAndroid || Platform.isIOS)
       return const <SplitLaunchTarget>[];
-    final procs = await scanOsProcessTree();
+    final procs = await (ioaProcessScannerOverride != null
+        ? ioaProcessScannerOverride!()
+        : scanOsProcessTree());
     lastDetectedIoaRunning = procs.any((p) => isCorpIoaProcess(p.exe));
+    _lastIoaProbeAt = DateTime.now();
+    if (lastDetectedIoaRunning) {
+      await probeIoaLocalHttpPort();
+    } else {
+      lastDetectedIoaHttpPort = 0;
+    }
     final byPath = <String, List<OsProcNode>>{};
     final byExe = <String, List<OsProcNode>>{};
     for (final n in procs) {

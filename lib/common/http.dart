@@ -36,8 +36,10 @@ class BlueClashHttpOverrides extends HttpOverrides {
     return findProxyForReader(container.read, url);
   }
 
+  static int Function(int mixedPort)? localProxyPortOverride;
+
   static String findProxyForReader(ProviderReader read, Uri url) {
-    if ([localhost].contains(url.host)) {
+    if (url.host == localhost || url.host == '127.0.0.1' || url.host == '::1') {
       return 'DIRECT';
     }
     final isStart = read(isStartProvider);
@@ -46,12 +48,13 @@ class BlueClashHttpOverrides extends HttpOverrides {
     final mixedPort = read(
       patchClashConfigProvider.select((state) => state.mixedPort),
     );
+    final effectivePort = localProxyPortOverride?.call(mixedPort) ?? mixedPort;
     final authentication = read(
       networkSettingProvider.select((state) => state.authentication),
     );
     final credentials = authentication.credentials;
     final userInfo = credentials.isNotEmpty ? '${credentials.first}@' : '';
-    return 'PROXY ${userInfo}localhost:$mixedPort';
+    return 'PROXY ${userInfo}localhost:$effectivePort';
   }
 
   static bool allowBadCertificate(

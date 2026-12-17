@@ -7,6 +7,7 @@ import 'package:blue_clash/core/controller.dart';
 import 'package:blue_clash/core/interface.dart';
 import 'package:blue_clash/core/method.dart';
 import 'package:blue_clash/core/spill.dart';
+import 'package:blue_clash/custom/blueclash_bridge.dart';
 import 'package:blue_clash/enum/enum.dart';
 import 'package:blue_clash/models/models.dart';
 import 'package:blue_clash/providers/action.dart';
@@ -1101,6 +1102,37 @@ void main() {
 
       expect(params.externalController, ExternalControllerStatus.close);
     });
+
+    test(
+      'forces UpdateParams ipv6 false unless explicitly overridden outside splitTunnel',
+      () async {
+        addTearDown(() {
+          BlueClashBridge.splitTunnel = const SplitTunnelConfig();
+        });
+
+        final defaultParams = await updateWith(
+          const PatchClashConfig(ipv6: true),
+        );
+        expect(defaultParams.ipv6, isFalse);
+
+        final overriddenParams = await updateWith(
+          const PatchClashConfig(
+            ipv6: true,
+            generalOverrideKeys: {GeneralOverrideKey.ipv6},
+          ),
+        );
+        expect(overriddenParams.ipv6, isTrue);
+
+        BlueClashBridge.splitTunnel = const SplitTunnelConfig(enabled: true);
+        final splitParams = await updateWith(
+          const PatchClashConfig(
+            ipv6: true,
+            generalOverrideKeys: {GeneralOverrideKey.ipv6},
+          ),
+        );
+        expect(splitParams.ipv6, isFalse);
+      },
+    );
   });
 
   group('recoverMissingProfile', () {

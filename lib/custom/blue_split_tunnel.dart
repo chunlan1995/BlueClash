@@ -63,8 +63,8 @@ class SplitTunnelConfig {
   };
 
   static const List<String> _fallbackPublicDns = <String>[
-    '223.5.5.5',
     '119.29.29.29',
+    '114.114.114.114',
   ];
 
   static const Set<String> validStacks = <String>{
@@ -302,15 +302,17 @@ class SplitTunnelConfig {
     final List<String> mainNs;
     if (!forTun) {
       if (corp.isEmpty) {
-        defaultNs = const <String>['system://'];
-        mainNs = const <String>['system://'];
+        defaultNs = dnsFallback
+            ? const <String>['system://', '119.29.29.29']
+            : const <String>['system://'];
+        mainNs = List<String>.from(defaultNs);
       } else if (dnsFallback) {
-        defaultNs = _dedup(<String>[...pureCorp, 'system://']);
-        mainNs = _dedup(<String>[...corp, 'system://']);
+        defaultNs = _dedup(<String>[...pureCorp, '119.29.29.29']);
+        mainNs = _dedup(<String>[...corp, '119.29.29.29']);
       } else {
         defaultNs = pureCorp.isNotEmpty
             ? _dedup(pureCorp)
-            : const <String>['system://'];
+            : const <String>['119.29.29.29'];
         mainNs = _dedup(corp);
       }
     } else if (corp.isEmpty) {
@@ -322,7 +324,7 @@ class SplitTunnelConfig {
     } else {
       defaultNs = pureCorp.isNotEmpty
           ? _dedup(pureCorp)
-          : const <String>['223.5.5.5'];
+          : const <String>['119.29.29.29'];
       mainNs = _dedup(corp);
     }
     final dns = <String, dynamic>{
@@ -337,12 +339,10 @@ class SplitTunnelConfig {
     };
     if (directDomains.isNotEmpty) {
       final policyServers = corp.isNotEmpty
-          ? (!forTun && dnsFallback
-                ? _dedup(<String>[...corp, 'system://'])
-                : _dedup(corp))
+          ? _dedup(corp)
           : (forTun
-                ? const <String>['223.5.5.5']
-                : const <String>['system://', '223.5.5.5']);
+                ? const <String>['119.29.29.29']
+                : const <String>['system://', '119.29.29.29']);
       dns['nameserver-policy'] = <String, dynamic>{
         for (final d in directDomains) '+.$d': policyServers,
       };

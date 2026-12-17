@@ -8,6 +8,13 @@ void main() {
   tearDown(() {
     BlueClashBridge.splitTunnel = const SplitTunnelConfig();
     BlueClashBridge.fallbackMode = FallbackMode.direct;
+    BlueClashBridge.ioaProcessScannerOverride = null;
+    BlueClashBridge.ioaPortProbeOverride = null;
+    BlueClashBridge.lastDetectedIoaRunning = false;
+    BlueClashBridge.lastDetectedIoaHttpPort = 0;
+    BlueClashBridge.activeIoaFallbackProxyName = '';
+    BlueClashBridge.proxyTypeByName.clear();
+    BlueClashBridge.udpOnlyProxyNames.clear();
   });
 
   test('parses standard multi-line Clash split-tunnel YAML accurately', () {
@@ -146,10 +153,28 @@ rules:
       final dnsNonTun = cfgFallback.buildDnsConfig(forTun: false);
       expect(
         dnsNonTun['nameserver'],
-        containsAll(<String>['10.20.30.1', '10.20.30.2', 'system://']),
+        equals(<String>['10.20.30.1', '10.20.30.2', '119.29.29.29']),
       );
+      expect(
+        dnsNonTun['default-nameserver'],
+        equals(<String>['10.20.30.1', '10.20.30.2', '119.29.29.29']),
+      );
+      expect(dnsNonTun['nameserver'], isNot(contains('system://')));
       expect(dnsNonTun['nameserver'], isNot(contains('223.5.5.5')));
-      expect(dnsNonTun['nameserver'], isNot(contains('119.29.29.29')));
+      final nonTunPolicy =
+          dnsNonTun['nameserver-policy'] as Map<String, dynamic>;
+      expect(
+        nonTunPolicy['+.corp.example.com'],
+        equals(<String>['10.20.30.1', '10.20.30.2']),
+      );
+
+      final dnsNonTunNoCorp = cfgFallback
+          .copyWith(intranetDns: const <String>[])
+          .buildDnsConfig(forTun: false);
+      expect(
+        dnsNonTunNoCorp['nameserver'],
+        equals(<String>['system://', '119.29.29.29']),
+      );
 
       final dnsStrict = cfgFallback
           .copyWith(dnsFallback: false)
@@ -617,6 +642,224 @@ assert(FindProxyForURL('', 'www.baidu.com') === 'DIRECT', 'non-ai direct in aiOn
       expect(emptyRules.any((r) => r.startsWith('PROCESS-NAME,')), isFalse);
       expect(emptyRules.any((r) => r.startsWith('AND,((IN-NAME,')), isFalse);
       expect(emptyRules.last, 'MATCH,DIRECT');
+    },
+  );
+
+  test(
+    'refreshIoaEnvironment detects iOA processes and prioritizes 12639 over alternate local HTTP ports',
+    () async {
+      BlueClashBridge.ioaProcessScannerOverride = () async =>
+          const <OsProcNode>[
+            (pid: 1, ppid: 0, threads: 1, exe: 'SmartVPN.exe', path: ''),
+          ];
+      BlueClashBridge.ioaPortProbeOverride = (port) async =>
+          port == 12639 || port == 12769;
+
+      final first = await BlueClashBridge.refreshIoaEnvironment(force: true);
+      expect(first.ioaRunning, isTrue);
+      expect(first.httpPort, 12639);
+      expect(BlueClashBridge.lastDetectedIoaRunning, isTrue);
+      expect(BlueClashBridge.lastDetectedIoaHttpPort, 12639);
+
+      BlueClashBridge.ioaPortProbeOverride = (port) async => port == 12679;
+      final fallback = await BlueClashBridge.refreshIoaEnvironment(force: true);
+      expect(fallback.ioaRunning, isTrue);
+      expect(fallback.httpPort, 12679);
+
+      BlueClashBridge.ioaProcessScannerOverride = () async =>
+          const <OsProcNode>[
+            (pid: 2, ppid: 0, threads: 1, exe: 'Cursor.exe', path: ''),
+          ];
+      final none = await BlueClashBridge.refreshIoaEnvironment(force: true);
+      expect(none.ioaRunning, isFalse);
+      expect(none.httpPort, 0);
+    },
+  );
+
+  test(
+    'applyCfg forces top-level ipv6 false safely unless explicitly overridden outside splitTunnel',
+    () {
+      final outDefault = BlueClashBridge.applyCfg(<String, dynamic>{
+        'ipv6': true,
+        'proxies': const <Map<String, dynamic>>[],
+      });
+      expect(outDefault['ipv6'], isFalse);
+
+      final outOmitted = BlueClashBridge.applyCfg(<String, dynamic>{
+        'proxies': const <Map<String, dynamic>>[],
+      });
+      expect(outOmitted['ipv6'], isFalse);
+
+      final outAllowed = BlueClashBridge.applyCfg(<String, dynamic>{
+        'ipv6': true,
+        'proxies': const <Map<String, dynamic>>[],
+      }, allowIpv6Override: true);
+      expect(outAllowed['ipv6'], isTrue);
+
+      BlueClashBridge.splitTunnel = const SplitTunnelConfig(enabled: true);
+      final outSplitOverride = BlueClashBridge.applyCfg(<String, dynamic>{
+        'ipv6': true,
+        'proxies': const <Map<String, dynamic>>[],
+      }, allowIpv6Override: true);
+      expect(outSplitOverride['ipv6'], isFalse);
+    },
+  );
+
+  test(
+    'applyCfg strips blocked corporate DNS under iOA while keeping normal non-iOA policy untouched',
+    () {
+      BlueClashBridge.lastDetectedIoaRunning = true;
+      final out = BlueClashBridge.applyCfg(<String, dynamic>{
+        'proxies': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'SG-TCP',
+            'type': 'vless',
+            'server': '1.2.3.4',
+            'port': 443,
+          },
+        ],
+        'dns': <String, dynamic>{
+          'enable': true,
+          'ipv6': true,
+          'default-nameserver': <String>['223.5.5.5', '8.8.8.8:53', '1.0.0.1'],
+          'nameserver': <String>[
+            'tls://223.5.5.5:853',
+            'https://doh.pub/dns-query',
+          ],
+          'fallback': <String>['https://8.8.8.8/dns-query', '119.29.29.29'],
+          'proxy-server-nameserver': <String>['1.0.0.1'],
+        },
+      });
+      final dns = out['dns'] as Map<String, dynamic>;
+      expect(dns['ipv6'], isFalse);
+      expect(
+        dns['default-nameserver'],
+        equals(<String>['119.29.29.29', '114.114.114.114']),
+      );
+      expect(dns['nameserver'], equals(<String>['https://doh.pub/dns-query']));
+      expect(dns['fallback'], equals(<String>['119.29.29.29']));
+      expect(dns['proxy-server-nameserver'], isEmpty);
+    },
+  );
+
+  test(
+    'applyCfg injects deduplicated iOA HTTP fallback and ranks TCP -> iOA -> DIRECT ahead of UDP nodes',
+    () {
+      BlueClashBridge.lastDetectedIoaRunning = true;
+      BlueClashBridge.lastDetectedIoaHttpPort = 12639;
+
+      final mixedOut = BlueClashBridge.applyCfg(<String, dynamic>{
+        'proxies': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': '🇭🇰 HK-HY2',
+            'type': 'hysteria2',
+            'server': '1.1.1.1',
+            'port': 443,
+          },
+          <String, dynamic>{
+            'name': '🇸🇬 SG-VLESS',
+            'type': 'vless',
+            'server': '2.2.2.2',
+            'port': 443,
+          },
+        ],
+      });
+
+      final mixedGroups = (mixedOut['proxy-groups'] as List)
+          .cast<Map<String, dynamic>>();
+      final mixedHub =
+          mixedGroups.firstWhere(
+                (g) => g['name'] == BlueClashBridge.hubGroup,
+              )['proxies']
+              as List<dynamic>;
+      expect(
+        mixedHub.indexOf('🇸🇬 SG-VLESS'),
+        lessThan(mixedHub.indexOf(BlueClashBridge.ioaHttpFallbackName)),
+      );
+      expect(
+        mixedHub.indexOf(BlueClashBridge.ioaHttpFallbackName),
+        lessThan(mixedHub.indexOf('DIRECT')),
+      );
+      expect(
+        mixedHub.indexOf('DIRECT'),
+        lessThan(mixedHub.indexOf('🇭🇰 HK-HY2')),
+      );
+
+      final udpOnlyOut = BlueClashBridge.applyCfg(<String, dynamic>{
+        'proxies': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': BlueClashBridge.ioaHttpFallbackName,
+            'type': 'hysteria2',
+            'server': '3.3.3.3',
+            'port': 443,
+          },
+          <String, dynamic>{
+            'name': '🇺🇸 US-TUIC',
+            'type': 'tuic',
+            'server': '4.4.4.4',
+            'port': 443,
+          },
+        ],
+      });
+
+      const expectedFbName = '${BlueClashBridge.ioaHttpFallbackName} #2';
+      expect(BlueClashBridge.activeIoaFallbackProxyName, expectedFbName);
+      final udpProxies = (udpOnlyOut['proxies'] as List)
+          .cast<Map<String, dynamic>>();
+      final fbEntry = udpProxies.firstWhere((p) => p['name'] == expectedFbName);
+      expect(fbEntry['type'], 'http');
+      expect(fbEntry['server'], '127.0.0.1');
+      expect(fbEntry['port'], 12639);
+
+      final udpGroups = (udpOnlyOut['proxy-groups'] as List)
+          .cast<Map<String, dynamic>>();
+      final udpHub =
+          udpGroups.firstWhere(
+                (g) => g['name'] == BlueClashBridge.hubGroup,
+              )['proxies']
+              as List<dynamic>;
+      expect(udpHub.first, expectedFbName);
+      expect(
+        udpHub.indexOf('DIRECT'),
+        lessThan(udpHub.indexOf('🇺🇸 US-TUIC')),
+      );
+
+      final probe0 =
+          udpGroups.firstWhere(
+                (g) => g['name'] == BlueClashBridge.probeGroupAt(0),
+              )['proxies']
+              as List<dynamic>;
+      expect(probe0.first, BlueClashBridge.hubGroup);
+      expect(
+        probe0.indexOf(expectedFbName),
+        lessThan(probe0.indexOf('DIRECT')),
+      );
+
+      BlueClashBridge.lastDetectedIoaHttpPort = 0;
+      final noHttpOut = BlueClashBridge.applyCfg(<String, dynamic>{
+        'proxies': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': '🇯🇵 JP-WG',
+            'type': 'wireguard',
+            'server': '5.5.5.5',
+            'port': 51820,
+          },
+        ],
+      });
+      final noHttpGroups = (noHttpOut['proxy-groups'] as List)
+          .cast<Map<String, dynamic>>();
+      final noHttpHub =
+          noHttpGroups.firstWhere(
+                (g) => g['name'] == BlueClashBridge.hubGroup,
+              )['proxies']
+              as List<dynamic>;
+      final noHttpProbe =
+          noHttpGroups.firstWhere(
+                (g) => g['name'] == BlueClashBridge.probeGroupAt(0),
+              )['proxies']
+              as List<dynamic>;
+      expect(noHttpHub.first, 'DIRECT');
+      expect(noHttpProbe.first, 'DIRECT');
     },
   );
 }

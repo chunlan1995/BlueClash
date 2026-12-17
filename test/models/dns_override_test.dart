@@ -186,9 +186,18 @@ void main() {
     });
 
     test('the baseline a profile without DNS is given stays minimal', () {
+      expect(baselineDns.defaultNameserver, [
+        '119.29.29.29',
+        '114.114.114.114',
+      ]);
+      expect(
+        baselineDns.defaultNameserver,
+        isNot(anyElement(isIn(const ['223.5.5.5', '8.8.8.8', '1.0.0.1']))),
+      );
       expect(baselineDns.overrideJson(baselineDnsOverrideKeys), {
         'enable': true,
         'enhanced-mode': 'fake-ip',
+        'default-nameserver': baselineDns.defaultNameserver,
         'nameserver': baselineDns.nameserver,
       });
     });

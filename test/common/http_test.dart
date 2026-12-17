@@ -148,6 +148,38 @@ void main() {
     );
   });
 
+  test('numeric loopback traffic always bypasses the proxy', () {
+    final container = buildContainer();
+
+    expect(
+      BlueClashHttpOverrides.findProxyFor(
+        container,
+        Uri.parse('http://127.0.0.1:9090/ui'),
+      ),
+      'DIRECT',
+    );
+    expect(
+      BlueClashHttpOverrides.findProxyFor(
+        container,
+        Uri.parse('http://[::1]:9090/ui'),
+      ),
+      'DIRECT',
+    );
+  });
+
+  test('routes through localProxyPortOverride when installed', () {
+    addTearDown(() {
+      BlueClashHttpOverrides.localProxyPortOverride = null;
+    });
+    BlueClashHttpOverrides.localProxyPortOverride = (mixed) => mixed + 1;
+    final container = buildContainer(mixedPort: 7890);
+
+    expect(
+      BlueClashHttpOverrides.findProxyFor(container, remote),
+      'PROXY localhost:7891',
+    );
+  });
+
   test('turning the check off accepts an untrusted certificate', () {
     final container = buildContainer(checkCertificate: false);
 

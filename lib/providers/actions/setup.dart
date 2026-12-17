@@ -630,14 +630,31 @@ class SetupAction extends _$SetupAction {
     );
     if (BlueClashBridge.simpleTakeover) {
       await BlueClashBridge.ensureLoaded();
+      if (system.isDesktop && !ref.read(safeModeProvider)) {
+        await BlueClashBridge.refreshIoaEnvironment();
+      }
+      BlueClashBridge.syncHttpProxyPortOverride();
+      final allowIpv6Override = patchConfig.generalOverrideKeys.contains(
+        GeneralOverrideKey.ipv6,
+      );
       rawConfig = BlueClashBridge.applyCfg(
         rawConfig,
         injectedProviderKeys: injected.proxies.keys,
         mixedPort: patchConfig.mixedPort,
+        allowIpv6Override: allowIpv6Override,
       );
+      final forceDisableIpv6 =
+          BlueClashBridge.splitTunnel.enabled ||
+          (!allowIpv6Override &&
+              (BlueClashBridge.lastDetectedIoaRunning ||
+                  BlueClashBridge.simpleTakeover));
       patchConfig = patchConfig.copyWith(
         mode: Mode.rule,
         findProcessMode: FindProcessMode.always,
+        ipv6: forceDisableIpv6 ? false : patchConfig.ipv6,
+        generalOverrideKeys: forceDisableIpv6
+            ? {...patchConfig.generalOverrideKeys, GeneralOverrideKey.ipv6}
+            : patchConfig.generalOverrideKeys,
       );
     }
     final res = await makeRealProfileTask(
@@ -654,7 +671,12 @@ class SetupAction extends _$SetupAction {
         realPatchConfig: patchConfig,
         overrides: setupState.overrides,
         bypassPrivateRoute: networkSetting.bypassPrivateRoute,
-        appendSystemDns: appendSystemDns,
+        appendSystemDns:
+            BlueClashBridge.simpleTakeover &&
+                (BlueClashBridge.splitTunnel.enabled ||
+                    BlueClashBridge.lastDetectedIoaRunning)
+            ? false
+            : appendSystemDns,
         // sing-tun points the system resolver at the TUN by default with
         // auto-route everywhere but macOS, where native does it through a
         // dynamic store entry that configd drops when the Core exits.
@@ -772,9 +794,21 @@ class SetupAction extends _$SetupAction {
 
   PatchClashConfig _effectivePatchConfig(PatchClashConfig patchConfig) {
     if (BlueClashBridge.simpleTakeover) {
+      final allowIpv6Override = patchConfig.generalOverrideKeys.contains(
+        GeneralOverrideKey.ipv6,
+      );
+      final forceDisableIpv6 =
+          BlueClashBridge.splitTunnel.enabled ||
+          (!allowIpv6Override &&
+              (BlueClashBridge.lastDetectedIoaRunning ||
+                  BlueClashBridge.simpleTakeover));
       patchConfig = patchConfig.copyWith(
         mode: Mode.rule,
         findProcessMode: FindProcessMode.always,
+        ipv6: forceDisableIpv6 ? false : patchConfig.ipv6,
+        generalOverrideKeys: forceDisableIpv6
+            ? {...patchConfig.generalOverrideKeys, GeneralOverrideKey.ipv6}
+            : patchConfig.generalOverrideKeys,
       );
     }
     if (ref.read(safeModeProvider)) {

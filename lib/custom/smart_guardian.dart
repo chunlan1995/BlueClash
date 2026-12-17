@@ -270,6 +270,7 @@ class GuardianNotifier extends Notifier<GuardianState> {
   DateTime? _lastAutoGrpSyncAt;
   int _idleTickMod = 0;
   String _dailyWhoamiTried = '';
+  String _warnedIoaUdpSig = '';
   GuardianState _snap() {
     final totS = _B.knownSubs.length;
     final enS = _B.mergeAllSubs
@@ -823,6 +824,7 @@ class GuardianNotifier extends Notifier<GuardianState> {
         if (n.isEmpty ||
             _B.builtInOutbounds.contains(n.toUpperCase()) ||
             _B.isManagedGroup(n) ||
+            _B.isIoaFallbackProxyName(n) ||
             gNames.contains(n)) {
           continue;
         }
@@ -853,13 +855,14 @@ class GuardianNotifier extends Notifier<GuardianState> {
     } else if (hubG != null && realSet.contains(hubG.now)) {
       leaf = hubG.now;
     } else if (realNodes.isNotEmpty) {
-      leaf = realNodes.first;
+      leaf = _B.prioritizeNodesForIoa(realNodes).first;
     }
     return (realNodes, gMap, leaf);
   }
 
   Future<void> _rcGs({bool emitState = true}) async {
     await _B.syncProfileNodesFromDisk(ref);
+    _B.syncProxyTypesFromGroups(ref);
     for (final (nm, sv) in _B.cfgProxyNodes) {
       final prev = _ec[nm],
           wIp = _B.whoamiExitIpOf(nm),
@@ -910,12 +913,14 @@ class GuardianNotifier extends Notifier<GuardianState> {
         for (final p in _B.cfgProxyNodes)
           if (!gSet.contains(p.$1) && rSet.add(p.$1)) p.$1,
       ];
-      if (hubLeaf.isEmpty && realNodes.isNotEmpty)
+      if (hubLeaf.isEmpty && realNodes.isNotEmpty) {
+        final ordered = _B.prioritizeNodesForIoa(realNodes);
         hubLeaf =
             (_B.stkNs[_B.regCode] != null &&
-                realNodes.contains(_B.stkNs[_B.regCode]))
+                ordered.contains(_B.stkNs[_B.regCode]))
             ? _B.stkNs[_B.regCode]!
-            : realNodes.first;
+            : ordered.first;
+      }
     }
     if (realNodes.isEmpty) {
       _regs = const <RegionBucket>[];
@@ -945,7 +950,9 @@ class GuardianNotifier extends Notifier<GuardianState> {
       }
     }
     for (final rcKey in by.keys.toList()) {
-      by[rcKey] = _B.orderNodesBySubPref(rcKey, by[rcKey]!);
+      by[rcKey] = _B.prioritizeNodesForIoa(
+        _B.orderNodesBySubPref(rcKey, by[rcKey]!),
+      );
     }
     final ord = <String, int>{
       for (var i = 0; i < _B.rDefs.length; i++) _B.rDefs[i].$1: i,
@@ -998,6 +1005,17 @@ class GuardianNotifier extends Notifier<GuardianState> {
           : availPrefHub.first;
     }
     final hubPin = _foPin(_B.regCode, realNodes);
+    if (_B.lastDetectedIoaRunning &&
+        hubPin == null &&
+        targetHub.isNotEmpty &&
+        _B.isUdpOnlyProxyName(targetHub)) {
+      final tcpHubCand = curRegNs
+          .where((n) => !_B.isUdpOnlyProxyName(n))
+          .firstOrNull;
+      if (tcpHubCand != null) {
+        targetHub = tcpHubCand;
+      }
+    }
     if (hubPin != null) {
       targetHub = hubPin;
     } else if (targetHub.isNotEmpty) {
@@ -1027,6 +1045,37 @@ class GuardianNotifier extends Notifier<GuardianState> {
         }(),
     ];
     if (emitState) _emit();
+    final allRealAreUdp =
+        _B.lastDetectedIoaRunning &&
+        realNodes.isNotEmpty &&
+        realNodes.every(_B.isUdpOnlyProxyName);
+    if (_B.lastDetectedIoaRunning) {
+      final udpCount = realNodes.where(_B.isUdpOnlyProxyName).length;
+      final tcpCount = realNodes.length - udpCount;
+      final fbName = _B.activeIoaFallbackProxyName;
+      final sig = '$udpCount|$tcpCount|$fbName';
+      if (udpCount > 0 && _warnedIoaUdpSig != sig) {
+        _warnedIoaUdpSig = sig;
+        if (tcpCount == 0) {
+          final fbLabel = fbName.isNotEmpty
+              ? '$fbName (127.0.0.1:${_B.lastDetectedIoaHttpPort})'
+              : 'DIRECT';
+          _log(
+            LogCat.failover,
+            '⚠️ 检测到企业 iOA 运行且当前仅存在 UDP 节点（Hysteria2/TUIC/WireGuard），已自动回落至 $fbLabel',
+            'iOA 环境禁止外部 UDP 出站，纯 UDP 节点会超时；建议切换至 443 端口 TCP 协议节点（VLESS/Trojan/VMess/SS）',
+            true,
+          );
+        } else {
+          _log(
+            LogCat.failover,
+            'ℹ️ 检测到企业 iOA 运行，已自动优先选用 TCP 节点（跳过 $udpCount 个纯 UDP 节点）',
+            'iOA 环境禁止外部 UDP，故障切换与探测将优先使用 TCP 节点',
+            true,
+          );
+        }
+      }
+    }
     if (_B.simpleTakeover &&
         !_rcng &&
         !_B.applyingProfile &&
@@ -1035,11 +1084,17 @@ class GuardianNotifier extends Notifier<GuardianState> {
       try {
         final hubG = gMap[_B.hubGroup]!;
         final curHubAsg = _B.liveAssigned[_B.hubGroup] ?? hubG.now;
-        if (targetHub.isNotEmpty && curHubAsg != targetHub) {
+        final wantHubTarget = (allRealAreUdp && hubPin == null)
+            ? ((_B.activeIoaFallbackProxyName.isNotEmpty &&
+                      hubG.all.contains(_B.activeIoaFallbackProxyName))
+                  ? _B.activeIoaFallbackProxyName
+                  : 'DIRECT')
+            : targetHub;
+        if (wantHubTarget.isNotEmpty && curHubAsg != wantHubTarget) {
           await _B.switchGroupProxy(
             ref,
             groupName: _B.hubGroup,
-            proxyName: targetHub,
+            proxyName: wantHubTarget,
           );
         }
         for (final rc in _B.mRegs) {
@@ -1047,7 +1102,11 @@ class GuardianNotifier extends Notifier<GuardianState> {
           if (regG == null) continue;
           final rNodes = by[rc] ?? const <String>[];
           final pin = _foPin(rc, realNodes);
-          if (rNodes.isNotEmpty) {
+          final regAllUdp =
+              _B.lastDetectedIoaRunning &&
+              rNodes.isNotEmpty &&
+              rNodes.every(_B.isUdpOnlyProxyName);
+          if (rNodes.isNotEmpty && !(regAllUdp && pin == null)) {
             final prefR = _B.prefNodesOf(rc, rNodes);
             final availPrefR = prefR
                 .where((n) => _cl[n] == null || !_cl[n]!.isAfter(nowRc))
@@ -1060,6 +1119,16 @@ class GuardianNotifier extends Notifier<GuardianState> {
               want = (saved != null && availPrefR.contains(saved))
                   ? saved
                   : availPrefR.first;
+            }
+            if (_B.lastDetectedIoaRunning &&
+                pin == null &&
+                _B.isUdpOnlyProxyName(want)) {
+              final tcpRegCand = rNodes
+                  .where((n) => !_B.isUdpOnlyProxyName(n))
+                  .firstOrNull;
+              if (tcpRegCand != null) {
+                want = tcpRegCand;
+              }
             }
             if (pin != null) {
               want = pin;
@@ -1146,13 +1215,19 @@ class GuardianNotifier extends Notifier<GuardianState> {
       if (!silent) _log(LogCat.core, '尚未发现可用代理节点，请先导入订阅配置', '', true);
       return;
     }
-    if (!silent)
+    final udpNodes = _B.lastDetectedIoaRunning
+        ? allNodes.where(_B.isUdpOnlyProxyName).length
+        : 0;
+    if (!silent) {
       _log(
         LogCat.core,
         '🌐 开始 WhoAmI 实际出口 IP 静默检测（共 ${allNodes.length} 个候选节点）',
-        '使用独立并发探针通道访问 WhoAmI，按真实出口归类国家并固化至实际配置',
+        udpNodes > 0
+            ? '检测到企业 iOA 运行：已自动跳过 $udpNodes 个纯 UDP 节点（Hysteria2/TUIC/WireGuard）；建议切换至 443 端口 TCP 节点'
+            : '使用独立并发探针通道访问 WhoAmI，按真实出口归类国家并固化至实际配置',
         true,
       );
+    }
     final cnt = await _B.runWhoAmIAllNodes(
       ref,
       candidates: allNodes,
@@ -1166,11 +1241,12 @@ class GuardianNotifier extends Notifier<GuardianState> {
     final distTxt = sumParts.isNotEmpty
         ? '当前国家分布: ${sumParts.join(" · ")} · '
         : '';
+    final ioaHint = udpNodes > 0 ? ' · 已跳过 $udpNodes 个 iOA 禁用的纯 UDP 节点' : '';
     _log(
       LogCat.core,
       silent
           ? '🌅 每日首启自动 WhoAmI 出口更新完成（识别 $cnt 个可用节点）'
-          : '✅ WhoAmI 实际出口更新完成（识别并固化 $cnt 个可用节点）',
+          : '✅ WhoAmI 实际出口更新完成（识别并固化 $cnt 个可用节点$ioaHint）',
       '${distTxt}已保存至实际配置，直到下次点击 WhoAmI 或每日首启时再更新',
       true,
     );

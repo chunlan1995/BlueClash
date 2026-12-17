@@ -4468,7 +4468,13 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                         dot: st.enabled,
                       ),
                       if (!Platform.isAndroid && _FB.lastDetectedIoaRunning)
-                        _badge(c, '已兼容 iOA · 零全局干扰', _cW),
+                        _badge(
+                          c,
+                          _FB.lastDetectedIoaHttpPort > 0
+                              ? '已兼容 iOA · 兜底 ${_FB.lastDetectedIoaHttpPort}'
+                              : '已兼容 iOA · 零全局干扰',
+                          _cW,
+                        ),
                       if (_FB.lastSanitizedPoisonCount > 0)
                         _badge(
                           c,
