@@ -232,18 +232,6 @@ class _TitleMenuButton extends StatelessWidget {
   }
 }
 
-class BaseScaffold extends StatelessWidget {
-  final String title;
-  final Widget body;
-
-  const BaseScaffold({super.key, required this.title, required this.body});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(body: body, title: title);
-  }
-}
-
 IconButtonData sortModeAction(
   BuildContext context, {
   required bool sorting,
