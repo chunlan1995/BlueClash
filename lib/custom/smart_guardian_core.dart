@@ -1,7 +1,6 @@
 // ignore_for_file: require_trailing_commas, lines_longer_than_80_chars, unawaited_futures, curly_braces_in_flow_control_structures, invalid_use_of_protected_member
 part of 'smart_guardian.dart';
 
-final RegExp _guardianIpv4Rx = RegExp(r'\b(\d{1,3}(?:\.\d{1,3}){3})\b');
 final RegExp _guardianPathSepRx = RegExp(r'[/\\]');
 final RegExp _guardianTrailBsRx = RegExp(r'[\\*]+$');
 
@@ -1418,29 +1417,12 @@ extension GuardianCoreExt on GuardianNotifier {
             nowScan.difference(_ltScn!).inMilliseconds >= intMs)
           unawaited(scanProcessTreeNow(silentIfNoNew: true));
       }
-      final cLogs = _B.readLogs(ref);
-      if (cLogs.isNotEmpty) {
-        final last = cLogs.last;
-        final sig = '${last.time}|${last.payload}';
-        if (sig != _lg) {
-          _lg = sig;
-          final low = last.payload.toLowerCase();
-          final isBlk =
-              low.contains('i/o timeout') ||
-              low.contains('connection reset') ||
-              low.contains('handshake timeout') ||
-              (low.contains('dial') &&
-                  (low.contains('timeout') ||
-                      low.contains('refused') ||
-                      low.contains('unreachable')));
-          if (isBlk) {
-            final ipMatch = _guardianIpv4Rx.firstMatch(last.payload);
-            if (ipMatch != null && low.contains('direct')) {
-              unawaited(_recBlk(ipMatch.group(1)!, '', '', '', '检测到直连连接超时'));
-            } else if (_B.autoFo && _B.isRunning(ref)) {
-              unawaited(_tp(false));
-            }
-          }
+      final dialFail = _B.consumeRecentDialFailure();
+      if (dialFail != null) {
+        if (dialFail.isDirect && dialFail.ip.isNotEmpty) {
+          unawaited(_recBlk(dialFail.ip, '', '', '', '检测到直连连接超时'));
+        } else if (_B.autoFo && _B.isRunning(ref)) {
+          unawaited(_tp(false));
         }
       }
       if (_node.isNotEmpty && (_ec[_node]?.ip.isEmpty ?? true)) {

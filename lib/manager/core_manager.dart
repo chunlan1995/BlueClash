@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:blue_clash/common/common.dart';
 import 'package:blue_clash/core/core.dart';
+import 'package:blue_clash/custom/blueclash_bridge.dart';
 import 'package:blue_clash/enum/enum.dart';
 import 'package:blue_clash/models/models.dart';
 import 'package:blue_clash/providers/action.dart';
@@ -159,6 +160,9 @@ class _CoreContainerState extends ConsumerState<CoreManager>
   void onRequest(TrackerInfo trackerInfo) async {
     ref.read(requestsProvider.notifier).addRequest(trackerInfo);
     ref.read(requestCountProvider.notifier).update((count) => count + 1);
+    if (trackerInfo.failure != null) {
+      BlueClashBridge.recordDialFailure(trackerInfo);
+    }
     super.onRequest(trackerInfo);
   }
 

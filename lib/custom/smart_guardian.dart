@@ -226,7 +226,6 @@ class GuardianNotifier extends Notifier<GuardianState> {
   int _vR = 0;
   int _fR = 0;
   int _dR = 0;
-  String _lg = '';
   String _node = '';
   EndpointMeta? _meta;
   List<RegionBucket> _regs = const <RegionBucket>[];
@@ -897,8 +896,7 @@ class GuardianNotifier extends Notifier<GuardianState> {
         _B.simpleTakeover &&
         !_B.applyingProfile &&
         canAutoApply &&
-        (!gs.any((g) => g.name == _B.hubGroup) ||
-            !gs.any((g) => g.name == _B.probeGroup))) {
+        !gs.any((g) => g.name == _B.hubGroup)) {
       _lastAutoGrpSyncAt = nowAuto;
       unawaited(_B.requestApplyProfile(ref, onStatusChanged: _emit));
       return;
@@ -1202,7 +1200,7 @@ class GuardianNotifier extends Notifier<GuardianState> {
     }
     await _rcGs();
     var gs = _B.readGroups(ref);
-    if (gs.isEmpty || !gs.any((g) => g.name == _B.probeGroup)) {
+    if (gs.isEmpty || !gs.any((g) => g.name == _B.hubGroup)) {
       await _B.requestApplyProfile(ref, onStatusChanged: _emit);
       await Future<void>.delayed(const Duration(milliseconds: 350));
       gs = _B.readGroups(ref);

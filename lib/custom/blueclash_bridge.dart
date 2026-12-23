@@ -2880,6 +2880,42 @@ class BlueClashBridge {
     } catch (_) {}
   }
 
+  static final RegExp _ipTokenSplitRx = RegExp(r'[^0-9a-fA-F.:]+');
+
+  static ({String ip, bool isDirect})? _pendingDialFailure;
+
+  static void recordDialFailure(TrackerInfo info) {
+    final failure = info.failure;
+    if (failure == null) return;
+    final k = failure.kind;
+    if (k != ConnectionFailureKind.timeout &&
+        k != ConnectionFailureKind.refused &&
+        k != ConnectionFailureKind.unreachable &&
+        k != ConnectionFailureKind.handshake) {
+      return;
+    }
+    final isDirect = info.chains.any((c) => c.toUpperCase() == 'DIRECT');
+    final rawIp = info.metadata.destinationIP.trim();
+    _pendingDialFailure = (
+      ip: InternetAddress.tryParse(rawIp) != null ? rawIp : '',
+      isDirect: isDirect,
+    );
+  }
+
+  static ({String ip, bool isDirect})? consumeRecentDialFailure() {
+    final hit = _pendingDialFailure;
+    _pendingDialFailure = null;
+    return hit;
+  }
+
+  static String _firstIpInBody(String body) {
+    for (final tok in body.split(_ipTokenSplitRx)) {
+      if (tok.isEmpty) continue;
+      if (InternetAddress.tryParse(tok) != null) return tok;
+    }
+    return '';
+  }
+
   static Future<void> fetchOnlineGeoBatch(
     Iterable<String> rawIps, {
     int proxyPort = 0,
@@ -2901,86 +2937,74 @@ class BlueClashBridge {
               ? !(ipGeoCache[x] != null && ipGeoCache[x]!.length == 2)
               : (ipGeoCache[x] ?? '').isEmpty,
         )
+        .take(limit)
         .toList();
     if (rem.isEmpty) return;
     final hc = HttpClient()
       ..connectionTimeout = const Duration(milliseconds: 2200)
+      ..maxConnectionsPerHost = 6
       ..findProxy = (_) => pMode;
+    final pool = TaskPool(6);
     try {
-      for (final ip in rem.take(limit)) {
-        try {
-          final req = await hc
-              .getUrl(Uri.https('api.country.is', '/$ip'))
-              .timeout(const Duration(milliseconds: 2200));
-          req.persistentConnection = false;
-          final resp = await req.close().timeout(
-            const Duration(milliseconds: 2200),
-          );
-          final d = jsonDecode(
-            await utf8.decoder
-                .bind(resp)
-                .join()
-                .timeout(const Duration(milliseconds: 2000)),
-          );
-          if (d is Map && '${d['country'] ?? ''}'.trim().length == 2) {
-            final c0 = '${d['country']}'.trim().toUpperCase();
-            ipGeoCache[ip] = c0 == 'UK' ? 'GB' : c0;
-            continue;
-          }
-        } catch (_) {}
-        try {
-          final req = await hc
-              .getUrl(Uri.https('ipwho.is', '/$ip'))
-              .timeout(const Duration(milliseconds: 2200));
-          req.persistentConnection = false;
-          final resp = await req.close().timeout(
-            const Duration(milliseconds: 2200),
-          );
-          final d = jsonDecode(
-            await utf8.decoder
-                .bind(resp)
-                .join()
-                .timeout(const Duration(milliseconds: 2000)),
-          );
-          if (d is Map && d['success'] == true) {
-            final c0 = '${d['country_code'] ?? ''}'.trim().toUpperCase();
-            final conn = d['connection'];
-            final org = conn is Map
-                ? '${conn['org'] ?? ''} ${conn['isp'] ?? ''}'.toLowerCase()
-                : '';
-            if (c0.length == 2) {
-              ipGeoCache[ip] =
-                  (org.contains('cloudflare') ||
-                      org.contains('fastly') ||
-                      org.contains('cloudfront') ||
-                      org.contains('akamai'))
-                  ? 'ANYCAST'
-                  : (c0 == 'UK' ? 'GB' : c0);
-            }
-          }
-        } catch (_) {}
-      }
+      await Future.wait(
+        rem.map(
+          (ip) => pool.run(() async {
+            try {
+              final req = await hc
+                  .getUrl(Uri.https('api.country.is', '/$ip'))
+                  .timeout(const Duration(milliseconds: 2200));
+              final resp = await req.close().timeout(
+                const Duration(milliseconds: 2200),
+              );
+              final d = jsonDecode(
+                await utf8.decoder
+                    .bind(resp)
+                    .join()
+                    .timeout(const Duration(milliseconds: 2000)),
+              );
+              if (d is Map && '${d['country'] ?? ''}'.trim().length == 2) {
+                final c0 = '${d['country']}'.trim().toUpperCase();
+                _putBoundedMap(ipGeoCache, ip, c0 == 'UK' ? 'GB' : c0, 4096);
+                return;
+              }
+            } catch (_) {}
+            try {
+              final req = await hc
+                  .getUrl(Uri.https('ipwho.is', '/$ip'))
+                  .timeout(const Duration(milliseconds: 2200));
+              final resp = await req.close().timeout(
+                const Duration(milliseconds: 2200),
+              );
+              final d = jsonDecode(
+                await utf8.decoder
+                    .bind(resp)
+                    .join()
+                    .timeout(const Duration(milliseconds: 2000)),
+              );
+              if (d is Map && d['success'] == true) {
+                final c0 = '${d['country_code'] ?? ''}'.trim().toUpperCase();
+                final conn = d['connection'];
+                final org = conn is Map
+                    ? '${conn['org'] ?? ''} ${conn['isp'] ?? ''}'.toLowerCase()
+                    : '';
+                if (c0.length == 2) {
+                  final code =
+                      (org.contains('cloudflare') ||
+                          org.contains('fastly') ||
+                          org.contains('cloudfront') ||
+                          org.contains('akamai'))
+                      ? 'ANYCAST'
+                      : (c0 == 'UK' ? 'GB' : c0);
+                  _putBoundedMap(ipGeoCache, ip, code, 4096);
+                }
+              }
+            } catch (_) {}
+          }),
+        ),
+      );
     } finally {
       hc.close(force: true);
     }
-  }
-
-  static int _detectMixedPort(Ref ref) {
-    try {
-      final p = ref.read(patchClashConfigProvider).mixedPort;
-      if (p > 0 && p < 65536) return p;
-    } catch (_) {}
-    final rx = _cachedRx(
-      r'Mixed\(http\+socks\)\s+proxy\s+listening\s+at:\s*[^:\s]+:(\d+)',
-    );
-    for (final lg in readLogs(ref).reversed) {
-      final m = rx.firstMatch(lg.payload);
-      if (m != null) {
-        final v = int.tryParse(m.group(1)!);
-        if (v != null && v > 0) return v;
-      }
-    }
-    return 7890;
   }
 
   static String? _whoamiEntry(String n) {
@@ -3017,7 +3041,6 @@ class BlueClashBridge {
     var updated = 0;
     try {
       await ensureGeoIpLoaded();
-      final mp = _detectMixedPort(ref);
       final geoPort = effectiveScopedPort(ref);
       final dMap = <String, int>{};
       for (var i = 0; i < cleanCandidates.length; i += 8) {
@@ -3070,88 +3093,42 @@ class BlueClashBridge {
         onProgress?.call();
       }
       final hitIps = <String, String>{};
-      var qIdx = 0, lastEmit = 0;
-      const echoHosts = <List<(String, String)>>[
-        [('checkip.amazonaws.com', '/'), ('api.ipify.org', '/')],
-        [('ipv4.icanhazip.com', '/'), ('v4.ident.me', '/')],
-        [('icanhazip.com', '/'), ('ident.me', '/')],
-        [('api64.ipify.org', '/'), ('wtfismyip.com', '/text')],
+      var lastEmit = 0;
+      const echoUrls = <String>[
+        'https://checkip.amazonaws.com/',
+        'https://api.ipify.org/',
+        'https://ipv4.icanhazip.com/',
+        'https://ident.me/',
       ];
-      Future<void> worker(int lane) async {
-        final grp = probeGroupAt(lane), hosts = echoHosts[lane];
-        try {
-          while (isRunning(ref)) {
-            if (qIdx >= queue.length) break;
-            final nm = queue[qIdx++];
+      final core = ref.read(coreHandlerProvider);
+      await Future.wait(
+        queue.map(
+          (nm) => _whoamiGate.run(() async {
+            if (!isRunning(ref)) return;
             final fastSkip = (dMap[nm] ?? 0) <= 0;
+            final tmoMs = fastSkip ? 1800 : 3200;
             try {
-              final sw = await _whoamiGate.run(
-                () => ref
-                    .read(coreHandlerProvider)
-                    .changeProxy(
-                      ChangeProxyParams(groupName: grp, proxyName: nm),
+              final res = await core
+                  .outboundIp(
+                    OutboundIpParams(
+                      proxyName: nm,
+                      urls: echoUrls,
+                      timeout: tmoMs,
                     ),
-              );
-              if (sw.message.isNotEmpty) {
-                whoamiDone++;
-                continue;
-              }
-            } catch (_) {
-              whoamiDone++;
-              continue;
-            }
-            await Future<void>.delayed(const Duration(milliseconds: 35));
-            var exIp = '';
-            final tmo = Duration(milliseconds: fastSkip ? 1500 : 2500);
-            for (final (h, pth) in hosts) {
-              final hc = HttpClient()
-                ..connectionTimeout = tmo
-                ..idleTimeout = Duration.zero
-                ..findProxy = (_) => 'PROXY 127.0.0.1:$mp';
-              try {
-                final req = await hc.getUrl(Uri.https(h, pth)).timeout(tmo);
-                req.persistentConnection = false;
-                final resp = await req.close().timeout(tmo);
-                final rawTxt =
-                    (await utf8.decoder
-                            .bind(resp)
-                            .join()
-                            .timeout(const Duration(milliseconds: 1800)))
-                        .trim()
-                        .split(RegExp(r'\s+'))
-                        .first;
-                if (InternetAddress.tryParse(rawTxt) != null) {
-                  exIp = rawTxt;
-                  break;
-                }
-              } catch (_) {
-              } finally {
-                hc.close(force: true);
-              }
-              if (fastSkip) break;
-            }
-            if (exIp.isNotEmpty) hitIps[nm] = exIp;
+                  )
+                  .timeout(Duration(milliseconds: tmoMs + 1000));
+              final exIp = res.error == null ? _firstIpInBody(res.body) : '';
+              if (exIp.isNotEmpty) hitIps[nm] = exIp;
+            } catch (_) {}
             whoamiDone++;
             final msNow = DateTime.now().millisecondsSinceEpoch;
             if (msNow - lastEmit >= 220 || whoamiDone >= whoamiTotal) {
               lastEmit = msNow;
               onProgress?.call();
             }
-          }
-        } finally {
-          try {
-            await _whoamiGate.run(
-              () => ref
-                  .read(coreHandlerProvider)
-                  .changeProxy(
-                    ChangeProxyParams(groupName: grp, proxyName: hubGroup),
-                  ),
-            );
-          } catch (_) {}
-        }
-      }
-
-      await Future.wait(<Future<void>>[for (var k = 0; k < 4; k++) worker(k)]);
+          }),
+        ),
+      );
       if (hitIps.isNotEmpty) {
         final uniq = hitIps.values.toSet();
         await fetchOnlineGeoBatch(
@@ -6323,14 +6300,6 @@ class BlueClashBridge {
       if (!r.contains(',,') && sn.add(r)) out.add(r);
     }
 
-    ad('DOMAIN,checkip.amazonaws.com,${probeGroupAt(0)}');
-    ad('DOMAIN,api.ipify.org,${probeGroupAt(0)}');
-    ad('DOMAIN,ipv4.icanhazip.com,${probeGroupAt(1)}');
-    ad('DOMAIN,v4.ident.me,${probeGroupAt(1)}');
-    ad('DOMAIN,icanhazip.com,${probeGroupAt(2)}');
-    ad('DOMAIN,ident.me,${probeGroupAt(2)}');
-    ad('DOMAIN,api64.ipify.org,${probeGroupAt(3)}');
-    ad('DOMAIN,wtfismyip.com,${probeGroupAt(3)}');
     for (final lan in const <String>[
       '127.0.0.0/8',
       '10.0.0.0/8',
@@ -6940,7 +6909,6 @@ class BlueClashBridge {
 
     final managedNames = <String>{
       hubGroup,
-      for (var ps = 0; ps < 4; ps++) probeGroupAt(ps),
       for (final wc in countryExtraRoutes.keys)
         if ((countryExtraRoutes[wc]?.isNotEmpty ?? false)) wlCountryGroup(wc),
       for (final rc in mRegs) regGroup(rc),
@@ -7166,35 +7134,6 @@ class BlueClashBridge {
       return m;
     }
 
-    Map<String, dynamic> buildProbeGroup(int slot) {
-      final List<String> proxies;
-      if (lastDetectedIoaRunning) {
-        proxies = (tcpUIn.isNotEmpty || ioaFallback.isNotEmpty)
-            ? dedup(<String>[
-                hubGroup,
-                ...tcpUIn,
-                if (ioaFallback.isNotEmpty) ioaFallback,
-                'DIRECT',
-                ...udpUIn,
-              ])
-            : dedup(<String>['DIRECT', hubGroup, ...udpUIn]);
-      } else {
-        proxies = uIn.isNotEmpty
-            ? dedup(<String>[hubGroup, ...uIn, 'DIRECT'])
-            : <String>[hubGroup, 'DIRECT'];
-      }
-      final m = <String, dynamic>{
-        'name': probeGroupAt(slot),
-        'type': 'select',
-        'proxies': proxies,
-      };
-      if (provKeys.isNotEmpty) {
-        m['use'] = provKeys;
-        m['exclude-filter'] = infoExcludeRx;
-      }
-      return m;
-    }
-
     Map<String, dynamic> buildWlCountryGroup(String rc) {
       final chain = <String>[rc, ...?(countryExtraRoutes[rc])];
       final rawCNs = dedup(<String>[
@@ -7245,7 +7184,6 @@ class BlueClashBridge {
 
     final finalGroups = <Map<String, dynamic>>[
       buildHubGroup(),
-      for (var ps = 0; ps < 4; ps++) buildProbeGroup(ps),
       for (final wc in countryExtraRoutes.keys)
         if ((countryExtraRoutes[wc]?.isNotEmpty ?? false))
           buildWlCountryGroup(wc),

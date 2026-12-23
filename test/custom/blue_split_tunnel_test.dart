@@ -824,17 +824,6 @@ assert(FindProxyForURL('', 'www.baidu.com') === 'DIRECT', 'non-ai direct in aiOn
         lessThan(udpHub.indexOf('🇺🇸 US-TUIC')),
       );
 
-      final probe0 =
-          udpGroups.firstWhere(
-                (g) => g['name'] == BlueClashBridge.probeGroupAt(0),
-              )['proxies']
-              as List<dynamic>;
-      expect(probe0.first, BlueClashBridge.hubGroup);
-      expect(
-        probe0.indexOf(expectedFbName),
-        lessThan(probe0.indexOf('DIRECT')),
-      );
-
       BlueClashBridge.lastDetectedIoaHttpPort = 0;
       final noHttpOut = BlueClashBridge.applyCfg(<String, dynamic>{
         'proxies': <Map<String, dynamic>>[
@@ -853,13 +842,11 @@ assert(FindProxyForURL('', 'www.baidu.com') === 'DIRECT', 'non-ai direct in aiOn
                 (g) => g['name'] == BlueClashBridge.hubGroup,
               )['proxies']
               as List<dynamic>;
-      final noHttpProbe =
-          noHttpGroups.firstWhere(
-                (g) => g['name'] == BlueClashBridge.probeGroupAt(0),
-              )['proxies']
-              as List<dynamic>;
       expect(noHttpHub.first, 'DIRECT');
-      expect(noHttpProbe.first, 'DIRECT');
+      expect(
+        noHttpGroups.any((g) => BlueClashBridge.isProbeGroup('${g['name']}')),
+        isFalse,
+      );
     },
   );
 }
