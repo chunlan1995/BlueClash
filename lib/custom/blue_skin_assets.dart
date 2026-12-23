@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -12,6 +13,10 @@ import 'package:path/path.dart' as p;
 
 import 'blue_skin.dart';
 import 'blueclash_bridge.dart';
+
+final RegExp _aliasStripRx = RegExp(r'[\s_\-\.]+');
+final RegExp _slotStemRx = RegExp(r'[\s\-]+');
+final RegExp _leadingSlashRx = RegExp(r'^/+');
 
 typedef SkinAssetImportResult = ({
   bool ok,
@@ -90,16 +95,13 @@ BlueClash 原版真实资源包（.zip 或本地文件夹）结构说明：
   }
 
   static BlueSkinId? resolveSkinAlias(String raw) {
-    final norm = raw.trim().toLowerCase().replaceAll(RegExp(r'[\s_\-\.]+'), '');
+    final norm = raw.trim().toLowerCase().replaceAll(_aliasStripRx, '');
     if (norm.isEmpty) return null;
     for (final id in BlueSkinId.values) {
       if (id.name == norm) return id;
     }
     for (final skin in BlueSkins.all) {
-      final nm = skin.name.trim().toLowerCase().replaceAll(
-        RegExp(r'[\s_\-\.]+'),
-        '',
-      );
+      final nm = skin.name.trim().toLowerCase().replaceAll(_aliasStripRx, '');
       if (nm == norm) return skin.id;
     }
     return switch (norm) {
@@ -144,7 +146,7 @@ BlueClash 原版真实资源包（.zip 或本地文件夹）结构说明：
     final lower = p.basename(fileName).toLowerCase();
     final dot = lower.lastIndexOf('.');
     final stem = (dot > 0 ? lower.substring(0, dot) : lower).trim().replaceAll(
-      RegExp(r'[\s\-]+'),
+      _slotStemRx,
       '_',
     );
     if (stem.isEmpty) return null;
@@ -328,6 +330,58 @@ BlueClash 原版真实资源包（.zip 或本地文件夹）结构说明：
         skinsUpdated: const <BlueSkinId>{},
       );
     }
+    final decoded = await Isolate.run(
+      () => _decodeArchiveInIsolate(bytes, fallbackSkin),
+    );
+    if (!decoded.ok) {
+      return (
+        ok: false,
+        msg: decoded.msg,
+        filesInstalled: 0,
+        skinsUpdated: const <BlueSkinId>{},
+      );
+    }
+
+    final updated = <BlueSkinId>{};
+    var count = 0;
+    for (final (skinId, slot, data) in decoded.items) {
+      final res = await installSlotBytes(
+        skinId,
+        slot,
+        data,
+        homeOverride: homeOverride,
+      );
+      if (res.ok) {
+        count++;
+        updated.add(skinId);
+      }
+    }
+    if (count == 0) {
+      return (
+        ok: false,
+        msg: decoded.emptyMsg,
+        filesInstalled: 0,
+        skinsUpdated: const <BlueSkinId>{},
+      );
+    }
+    return (
+      ok: true,
+      msg: decoded.isMinecraft
+          ? '已从 Minecraft 原版/材质包提取 $count 项真实贴图'
+          : '已导入 ${updated.length} 套皮肤的 $count 项真实素材',
+      filesInstalled: count,
+      skinsUpdated: updated,
+    );
+  }
+
+  static ({
+    bool ok,
+    String msg,
+    String emptyMsg,
+    bool isMinecraft,
+    List<(BlueSkinId, SkinAssetSlot, Uint8List)> items,
+  })
+  _decodeArchiveInIsolate(Uint8List bytes, BlueSkinId? fallbackSkin) {
     late final Archive archive;
     try {
       archive = ZipDecoder().decodeBytes(bytes);
@@ -335,8 +389,9 @@ BlueClash 原版真实资源包（.zip 或本地文件夹）结构说明：
       return (
         ok: false,
         msg: '无法解压所选文件，请提供标准 .zip 或 Minecraft .jar 资源包',
-        filesInstalled: 0,
-        skinsUpdated: const <BlueSkinId>{},
+        emptyMsg: '',
+        isMinecraft: false,
+        items: const <(BlueSkinId, SkinAssetSlot, Uint8List)>[],
       );
     }
 
@@ -345,32 +400,58 @@ BlueClash 原版真实资源包（.zip 或本地文件夹）结构说明：
       if (!f.isFile) continue;
       final norm = f.name
           .replaceAll('\\', '/')
-          .replaceFirst(RegExp(r'^/+'), '');
+          .replaceFirst(_leadingSlashRx, '');
       if (norm.contains('..') || norm.startsWith('__MACOSX/')) continue;
       fileMap[norm.toLowerCase()] = f;
     }
 
     if (_looksLikeMinecraftPack(fileMap.keys)) {
-      return _importMinecraftArchive(fileMap, homeOverride: homeOverride);
+      final items = <(BlueSkinId, SkinAssetSlot, Uint8List)>[];
+      Uint8List? pickFirst(List<String> suffixes) {
+        for (final suffix in suffixes) {
+          for (final entry in fileMap.entries) {
+            if (entry.key == suffix || entry.key.endsWith('/$suffix')) {
+              final b = _archiveFileBytes(entry.value);
+              if (b != null && b.isNotEmpty) return b;
+            }
+          }
+        }
+        return null;
+      }
+
+      for (final entry in _minecraftMapping.entries) {
+        final raw = pickFirst(entry.value);
+        if (raw != null) items.add((BlueSkinId.minecraft, entry.key, raw));
+      }
+      if (items.isEmpty) {
+        return (
+          ok: false,
+          msg: '未在 Minecraft 资源包中找到可用贴图',
+          emptyMsg: '未在 Minecraft 资源包中找到可用贴图',
+          isMinecraft: true,
+          items: const <(BlueSkinId, SkinAssetSlot, Uint8List)>[],
+        );
+      }
+      return (
+        ok: true,
+        msg: '',
+        emptyMsg: '未在 Minecraft 资源包中找到可用贴图',
+        isMinecraft: true,
+        items: items,
+      );
     }
 
-    final updated = <BlueSkinId>{};
-    var count = 0;
-
+    final items = <(BlueSkinId, SkinAssetSlot, Uint8List)>[];
     for (final entry in fileMap.entries) {
-      if (count >= maxArchiveFiles) break;
+      if (items.length >= maxArchiveFiles) break;
       final norm = entry.key;
       final af = entry.value;
       if (p.basename(norm) == 'g1.dat') {
         final raw = _archiveFileBytes(af);
         if (raw != null) {
-          final rctCount = await _installRct2G1Bytes(
-            raw,
-            homeOverride: homeOverride,
-          );
-          if (rctCount > 0) {
-            count += rctCount;
-            updated.add(BlueSkinId.rct);
+          final extracted = extractRct2G1Sprites(raw);
+          for (final e in extracted.entries) {
+            items.add((BlueSkinId.rct, e.key, e.value));
           }
         }
         continue;
@@ -391,32 +472,25 @@ BlueClash 原版真实资源包（.zip 或本地文件夹）结构说明：
       if (targetSkin == null) continue;
       final data = _archiveFileBytes(af);
       if (data == null || data.length > maxSingleAssetBytes) continue;
-      final res = await installSlotBytes(
-        targetSkin,
-        slot,
-        data,
-        homeOverride: homeOverride,
-      );
-      if (res.ok) {
-        count++;
-        updated.add(targetSkin);
-      }
+      items.add((targetSkin, slot, data));
     }
-
-    if (count == 0) {
+    const emptyMsg =
+        '压缩包中未识别到皮肤素材（支持 Minecraft .jar/材质包、RCT2 g1.dat 或 skins/<皮肤名>/<槽位>.png）';
+    if (items.isEmpty) {
       return (
         ok: false,
-        msg:
-            '压缩包中未识别到皮肤素材（支持 Minecraft .jar/材质包、RCT2 g1.dat 或 skins/<皮肤名>/<槽位>.png）',
-        filesInstalled: 0,
-        skinsUpdated: const <BlueSkinId>{},
+        msg: emptyMsg,
+        emptyMsg: emptyMsg,
+        isMinecraft: false,
+        items: const <(BlueSkinId, SkinAssetSlot, Uint8List)>[],
       );
     }
     return (
       ok: true,
-      msg: '已导入 ${updated.length} 套皮肤的 $count 项真实素材',
-      filesInstalled: count,
-      skinsUpdated: updated,
+      msg: '',
+      emptyMsg: emptyMsg,
+      isMinecraft: false,
+      items: items,
     );
   }
 
@@ -432,67 +506,50 @@ BlueClash 原版真实资源包（.zip 或本地文件夹）结构说明：
     return content.isEmpty ? null : content;
   }
 
-  static Future<SkinAssetImportResult> _importMinecraftArchive(
-    Map<String, ArchiveFile> files, {
-    Directory? homeOverride,
-  }) async {
-    Uint8List? pickFirst(List<String> suffixes) {
-      for (final suffix in suffixes) {
-        for (final entry in files.entries) {
-          if (entry.key == suffix || entry.key.endsWith('/$suffix')) {
-            final b = _archiveFileBytes(entry.value);
-            if (b != null && b.isNotEmpty) return b;
-          }
-        }
-      }
-      return null;
-    }
-
-    return _installMinecraftFromPicker(pickFirst, homeOverride: homeOverride);
-  }
+  static const Map<SkinAssetSlot, List<String>> _minecraftMapping =
+      <SkinAssetSlot, List<String>>{
+        SkinAssetSlot.backdrop: <String>[
+          'assets/minecraft/textures/gui/title/background/panorama_0.png',
+          'assets/minecraft/textures/gui/title/background/panorama_1.png',
+          'assets/minecraft/textures/block/grass_block_side.png',
+          'assets/minecraft/textures/blocks/grass_side.png',
+          'assets/minecraft/textures/block/dirt.png',
+          'assets/minecraft/textures/blocks/dirt.png',
+        ],
+        SkinAssetSlot.emblem: <String>[
+          'assets/minecraft/textures/block/grass_block_side.png',
+          'assets/minecraft/textures/blocks/grass_side.png',
+          'assets/minecraft/textures/item/diamond_sword.png',
+          'assets/minecraft/textures/items/diamond_sword.png',
+          'assets/minecraft/textures/item/diamond.png',
+        ],
+        SkinAssetSlot.orbIdle: <String>[
+          'assets/minecraft/textures/block/grass_block_top.png',
+          'assets/minecraft/textures/block/grass_block_side.png',
+          'assets/minecraft/textures/blocks/grass_top.png',
+          'assets/minecraft/textures/block/oak_log.png',
+        ],
+        SkinAssetSlot.orbRunning: <String>[
+          'assets/minecraft/textures/block/diamond_block.png',
+          'assets/minecraft/textures/blocks/diamond_block.png',
+          'assets/minecraft/textures/block/redstone_block.png',
+          'assets/minecraft/textures/block/emerald_block.png',
+        ],
+        SkinAssetSlot.titlebar: <String>[
+          'assets/minecraft/textures/block/oak_planks.png',
+          'assets/minecraft/textures/blocks/planks_oak.png',
+          'assets/minecraft/textures/block/stone_bricks.png',
+          'assets/minecraft/textures/block/dirt.png',
+        ],
+      };
 
   static Future<SkinAssetImportResult> _installMinecraftFromPicker(
-    Uint8List? Function(List<String> suffixes) pickFirst, {
+    Future<Uint8List?> Function(List<String> suffixes) pickFirst, {
     Directory? homeOverride,
   }) async {
-    final mapping = <SkinAssetSlot, List<String>>{
-      SkinAssetSlot.backdrop: const <String>[
-        'assets/minecraft/textures/gui/title/background/panorama_0.png',
-        'assets/minecraft/textures/gui/title/background/panorama_1.png',
-        'assets/minecraft/textures/block/grass_block_side.png',
-        'assets/minecraft/textures/blocks/grass_side.png',
-        'assets/minecraft/textures/block/dirt.png',
-        'assets/minecraft/textures/blocks/dirt.png',
-      ],
-      SkinAssetSlot.emblem: const <String>[
-        'assets/minecraft/textures/block/grass_block_side.png',
-        'assets/minecraft/textures/blocks/grass_side.png',
-        'assets/minecraft/textures/item/diamond_sword.png',
-        'assets/minecraft/textures/items/diamond_sword.png',
-        'assets/minecraft/textures/item/diamond.png',
-      ],
-      SkinAssetSlot.orbIdle: const <String>[
-        'assets/minecraft/textures/block/grass_block_top.png',
-        'assets/minecraft/textures/block/grass_block_side.png',
-        'assets/minecraft/textures/blocks/grass_top.png',
-        'assets/minecraft/textures/block/oak_log.png',
-      ],
-      SkinAssetSlot.orbRunning: const <String>[
-        'assets/minecraft/textures/block/diamond_block.png',
-        'assets/minecraft/textures/blocks/diamond_block.png',
-        'assets/minecraft/textures/block/redstone_block.png',
-        'assets/minecraft/textures/block/emerald_block.png',
-      ],
-      SkinAssetSlot.titlebar: const <String>[
-        'assets/minecraft/textures/block/oak_planks.png',
-        'assets/minecraft/textures/blocks/planks_oak.png',
-        'assets/minecraft/textures/block/stone_bricks.png',
-        'assets/minecraft/textures/block/dirt.png',
-      ],
-    };
     var count = 0;
-    for (final entry in mapping.entries) {
-      final raw = pickFirst(entry.value);
+    for (final entry in _minecraftMapping.entries) {
+      final raw = await pickFirst(entry.value);
       if (raw == null) continue;
       final res = await installSlotBytes(
         BlueSkinId.minecraft,
@@ -536,12 +593,12 @@ BlueClash 原版真实资源包（.zip 或本地文件夹）结构说明：
       p.join(dir.path, 'assets', 'minecraft', 'textures'),
     );
     if (mcTexturesDir.existsSync()) {
-      Uint8List? pickLocal(List<String> suffixes) {
+      Future<Uint8List?> pickLocal(List<String> suffixes) async {
         for (final rel in suffixes) {
           final f = File(p.joinAll(<String>[dir.path, ...rel.split('/')]));
           if (f.existsSync()) {
             try {
-              return f.readAsBytesSync();
+              return await f.readAsBytes();
             } catch (_) {}
           }
         }
@@ -875,7 +932,7 @@ BlueClash 原版真实资源包（.zip 或本地文件夹）结构说明：
     Uint8List g1Bytes, {
     Directory? homeOverride,
   }) async {
-    final extracted = extractRct2G1Sprites(g1Bytes);
+    final extracted = await Isolate.run(() => extractRct2G1Sprites(g1Bytes));
     var count = 0;
     for (final entry in extracted.entries) {
       final res = await installSlotBytes(

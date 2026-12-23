@@ -2,6 +2,8 @@
 part of 'smart_guardian.dart';
 
 final RegExp _guardianIpv4Rx = RegExp(r'\b(\d{1,3}(?:\.\d{1,3}){3})\b');
+final RegExp _guardianPathSepRx = RegExp(r'[/\\]');
+final RegExp _guardianTrailBsRx = RegExp(r'[\\*]+$');
 
 bool _sameConnLists(List<ConnSnap> a, List<ConnSnap> b) {
   if (identical(a, b)) return true;
@@ -233,7 +235,7 @@ extension GuardianCoreExt on GuardianNotifier {
           path: norm,
         );
       } else {
-        final folder = norm.replaceAll(RegExp(r'[\\*]+$'), '');
+        final folder = norm.replaceAll(_guardianTrailBsRx, '');
         final name = '${folder.split('\\').last} (目录)';
         await dispatchToVendor(
           vendorId: vendorId,
@@ -1215,7 +1217,7 @@ extension GuardianCoreExt on GuardianNotifier {
           key: k,
           name: cp.exe.isNotEmpty
               ? cp.exe
-              : cp.exePath.split(RegExp(r'[/\\]')).last,
+              : cp.exePath.split(_guardianPathSepRx).last,
           rawExe: cp.exe,
           path: cp.exePath,
           pkg: '',

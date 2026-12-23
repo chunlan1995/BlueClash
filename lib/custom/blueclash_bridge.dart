@@ -471,29 +471,11 @@ typedef LiveHostItem = ({
 });
 typedef ProxySwitchResult = ({bool ok, String prev, String error});
 
-class _RpcGate {
-  _RpcGate(this.maxConcurrent);
-  final int maxConcurrent;
-  int _active = 0;
-  final List<Completer<void>> _queue = <Completer<void>>[];
-
-  Future<T> run<T>(Future<T> Function() task) async {
-    if (_active >= maxConcurrent) {
-      final c = Completer<void>();
-      _queue.add(c);
-      await c.future;
-    } else {
-      _active++;
-    }
-    try {
-      return await task();
-    } finally {
-      if (_queue.isNotEmpty) {
-        _queue.removeAt(0).complete();
-      } else {
-        _active--;
-      }
-    }
+void _putBoundedMap<K, V>(Map<K, V> map, K key, V value, int maxEntries) {
+  map.remove(key);
+  map[key] = value;
+  while (map.length > maxEntries) {
+    map.remove(map.keys.first);
   }
 }
 
@@ -1208,12 +1190,22 @@ class _BcQr {
 // v127_win_zero_stall_bridge
 class BlueClashBridge {
   static final Map<String, String> resolvedNodeIpCache = <String, String>{};
+  static final Map<String, String> _serverByNode = <String, String>{};
+  static final Set<String> _missingServerNodes = <String>{};
+  static int _lastConnCount = 0;
   static final Map<String, RegExp> _rxCache = <String, RegExp>{};
-  static RegExp _cachedRx(String pat, {bool caseSensitive = true}) =>
-      _rxCache.putIfAbsent(
-        '${caseSensitive ? "1" : "0"}:$pat',
-        () => RegExp(pat, caseSensitive: caseSensitive),
-      );
+  static RegExp _cachedRx(String pat, {bool caseSensitive = true}) {
+    final key = '${caseSensitive ? "1" : "0"}:$pat';
+    final hit = _rxCache.remove(key);
+    if (hit != null) {
+      _rxCache[key] = hit;
+      return hit;
+    }
+    final compiled = RegExp(pat, caseSensitive: caseSensitive);
+    _putBoundedMap(_rxCache, key, compiled, 256);
+    return compiled;
+  }
+
   static bool isAppVisible(Ref ref) {
     try {
       return ref.read(appVisibleProvider);
@@ -2006,21 +1998,13 @@ class BlueClashBridge {
 
   static Future<int> closeAllActiveConns(Ref ref) async {
     try {
-      final list = await ref
+      final prev = _lastConnCount;
+      await ref
           .read(coreHandlerProvider)
-          .getConnectionsWith((list) => list)
-          .timeout(const Duration(milliseconds: 1500));
-      await Future.wait(
-        list.map((c) async {
-          try {
-            await ref
-                .read(coreHandlerProvider)
-                .closeConnection(c.id)
-                .timeout(const Duration(milliseconds: 800));
-          } catch (_) {}
-        }),
-      );
-      return list.length;
+          .closeConnections()
+          .timeout(const Duration(milliseconds: 2000));
+      _lastConnCount = 0;
+      return prev;
     } catch (_) {
       return 0;
     }
@@ -2654,7 +2638,7 @@ class BlueClashBridge {
   static const String probeGroup = '🎯 极简-探针0';
   static String probeGroupAt(int i) => '🎯 极简-探针$i';
   static bool isProbeGroup(String g) => g.startsWith('🎯 极简-探针');
-  static final _RpcGate _whoamiGate = _RpcGate(8);
+  static final TaskPool _whoamiGate = TaskPool(8);
   static final Map<String, String> ipGeoCache = <String, String>{};
   static final Map<String, String> nodeExitCache = <String, String>{};
   static final Map<String, String> whoamiFpCache = <String, String>{};
@@ -2983,13 +2967,14 @@ class BlueClashBridge {
 
   static int _detectMixedPort(Ref ref) {
     try {
-      final p = (ref.read(patchClashConfigProvider) as dynamic).mixedPort;
-      if (p is int && p > 0 && p < 65536) return p;
+      final p = ref.read(patchClashConfigProvider).mixedPort;
+      if (p > 0 && p < 65536) return p;
     } catch (_) {}
+    final rx = _cachedRx(
+      r'Mixed\(http\+socks\)\s+proxy\s+listening\s+at:\s*[^:\s]+:(\d+)',
+    );
     for (final lg in readLogs(ref).reversed) {
-      final m = RegExp(
-        r'Mixed\(http\+socks\)\s+proxy\s+listening\s+at:\s*[^:\s]+:(\d+)',
-      ).firstMatch(lg.payload);
+      final m = rx.firstMatch(lg.payload);
       if (m != null) {
         final v = int.tryParse(m.group(1)!);
         if (v != null && v > 0) return v;
@@ -3187,14 +3172,10 @@ class BlueClashBridge {
           }
           if (cc.length == 2 && cc != 'CN' && cc != 'ANYCAST') {
             final val = '$exIp|$cc';
-            nodeExitCache
-              ..remove(nm)
-              ..[nm] = val;
+            _putBoundedMap(nodeExitCache, nm, val, 2048);
             final fp = proxyFpByName[nm];
             if (fp != null && fp.isNotEmpty) {
-              whoamiFpCache
-                ..remove(fp)
-                ..[fp] = val;
+              _putBoundedMap(whoamiFpCache, fp, val, 2048);
             }
             updated++;
           }
@@ -3202,16 +3183,6 @@ class BlueClashBridge {
       }
       lastWhoamiDate = todayStr();
       lastWhoamiAt = nowShortStr();
-      try {
-        final h = await appPath.homeDirPath;
-        await File('$h/profiles/blueclash_whoami_exits.json').writeAsString(
-          jsonEncode(<String, dynamic>{
-            'updatedAt': lastWhoamiAt,
-            'date': lastWhoamiDate,
-            'exits': nodeExitCache,
-          }),
-        );
-      } catch (_) {}
       cfgRegs
         ..clear()
         ..addAll(<String>[
@@ -3516,15 +3487,6 @@ class BlueClashBridge {
     );
   }
 
-  static Object? _plainYaml(Object? v) {
-    if (v is Map)
-      return <String, dynamic>{
-        for (final e in v.entries) '${e.key}': _plainYaml(e.value),
-      };
-    if (v is Iterable) return <dynamic>[for (final x in v) _plainYaml(x)];
-    return v;
-  }
-
   static String _regOfRaw(Map p, String nm, String sv, [String? fp]) {
     final ex = whoamiFpCache[fp ?? _proxyFp(p)];
     if (ex != null && ex.contains('|')) {
@@ -3800,7 +3762,7 @@ class BlueClashBridge {
     }
 
     try {
-      final d = pkg_yaml.loadYaml(t);
+      final d = loadPlainYaml(t);
       if (d is Map) {
         if (d['proxy-groups'] is List)
           gCnt = (d['proxy-groups'] as List).length;
@@ -3808,9 +3770,8 @@ class BlueClashBridge {
         if (d['proxies'] is Iterable) {
           for (final p in d['proxies'] as Iterable) {
             if (p is Map) {
-              final mp = _plainYaml(p);
-              if (mp is Map<String, dynamic> &&
-                  '${mp['name'] ?? ''}'.trim().isNotEmpty &&
+              final mp = Map<String, dynamic>.from(p);
+              if ('${mp['name'] ?? ''}'.trim().isNotEmpty &&
                   '${mp['server'] ?? ''}'.trim().isNotEmpty)
                 pxOut.add(mp);
             }
@@ -3819,8 +3780,9 @@ class BlueClashBridge {
         if (d['proxy-providers'] is Map) {
           for (final e in (d['proxy-providers'] as Map).entries) {
             if (e.value is Map) {
-              final pm = _plainYaml(e.value);
-              if (pm is Map<String, dynamic>) provOut['${e.key}'.trim()] = pm;
+              provOut['${e.key}'.trim()] = Map<String, dynamic>.from(
+                e.value as Map,
+              );
             }
           }
         }
@@ -4049,6 +4011,10 @@ class BlueClashBridge {
       mergedSubProviders = extraProvs;
       providerNodesPending = pendingProv;
       cfgProxyNodes = allNodes;
+      _serverByNode
+        ..clear()
+        ..addEntries(allNodes.map((p) => MapEntry<String, String>(p.$1, p.$2)));
+      _missingServerNodes.clear();
       if (allNodes.isNotEmpty) {
         await scanGeoDatBatch(<String>[
           for (final p in allNodes)
@@ -4222,7 +4188,7 @@ class BlueClashBridge {
     'tps://www.gs',
     'tatic.com/generate_204',
   ].join();
-  static final _RpcGate _rpcGate = _RpcGate(6);
+  static final TaskPool _rpcGate = TaskPool(6);
   static final List<(String, String, List<String>)>
   rDefs = <(String, String, List<String>)>[
     (
@@ -5179,8 +5145,6 @@ class BlueClashBridge {
   static bool applyingProfile = false;
   static bool _applyQueued = false;
   static Future<void>? _applyRunner;
-  static Mode? _savedMode;
-  static FindProcessMode? _savedFindProc;
   static Future<List<OsProcNode>> scanOsProcessTree() =>
       _DesktopProcScanner.scan();
   static List<AppRuleEntry> get directRules =>
@@ -5977,26 +5941,35 @@ class BlueClashBridge {
 
   static Future<void> _saveChain = Future<void>.value();
 
-  static Future<void> _writeFileAtomically(File target, String content) async {
-    await target.parent.create(recursive: true);
-    final tmp = File(
-      '${target.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
-    );
-    try {
-      await tmp.writeAsString(content, flush: true);
-      await tmp.rename(target.path);
-    } catch (_) {
-      try {
-        if (await tmp.exists()) await tmp.delete();
-      } catch (_) {}
-      await target.writeAsString(content, flush: true);
-    }
-  }
+  static Timer? _saveDebounceTimer;
+  static Completer<void>? _saveWaiter;
+
+  static Future<void> _writeFileAtomically(File target, String content) =>
+      target.writeAsStringAtomically(content);
 
   static Future<void> savePrefs() {
-    final next = _saveChain.then((_) => _savePrefsImpl(), onError: (_) {});
-    _saveChain = next.catchError((_) {});
-    return next;
+    final waiter = _saveWaiter ??= Completer<void>();
+    _saveDebounceTimer?.cancel();
+    _saveDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+      final activeWaiter = _saveWaiter;
+      _saveWaiter = null;
+      _saveDebounceTimer = null;
+      final next = _saveChain.then((_) => _savePrefsImpl(), onError: (_) {});
+      _saveChain = next.catchError((_) {});
+      next.then(
+        (_) {
+          if (activeWaiter != null && !activeWaiter.isCompleted) {
+            activeWaiter.complete();
+          }
+        },
+        onError: (_) {
+          if (activeWaiter != null && !activeWaiter.isCompleted) {
+            activeWaiter.complete();
+          }
+        },
+      );
+    });
+    return waiter.future;
   }
 
   static Future<void> _savePrefsImpl() async {
@@ -7708,8 +7681,6 @@ class BlueClashBridge {
   static void _ensureRuleAndProcessMode(Ref ref) {
     if (!simpleTakeover) return;
     final cur = ref.read(patchClashConfigProvider);
-    _savedMode ??= cur.mode;
-    _savedFindProc ??= cur.findProcessMode;
     if (cur.mode != Mode.rule ||
         cur.findProcessMode != FindProcessMode.always) {
       ref
@@ -8344,6 +8315,9 @@ class BlueClashBridge {
   }
 
   static Future<String> queryServer(Ref ref, String name) async {
+    final cached = _serverByNode[name];
+    if (cached != null) return cached;
+    if (_missingServerNodes.contains(name)) return '';
     try {
       final def = await _rpcGate
           .run(
@@ -8353,7 +8327,14 @@ class BlueClashBridge {
                 .timeout(const Duration(milliseconds: 1500)),
           )
           .timeout(const Duration(milliseconds: 2500));
-      return '${def?['server'] ?? ''}'.trim();
+      final server = '${def?['server'] ?? ''}'.trim();
+      if (server.isNotEmpty) {
+        _putBoundedMap(_serverByNode, name, server, 4096);
+      } else {
+        if (_missingServerNodes.length > 2048) _missingServerNodes.clear();
+        _missingServerNodes.add(name);
+      }
+      return server;
     } catch (_) {
       return '';
     }
@@ -8405,6 +8386,7 @@ class BlueClashBridge {
           .read(coreHandlerProvider)
           .getConnectionsWith((list) => list)
           .timeout(const Duration(milliseconds: 1500));
+      _lastConnCount = list.length;
       return <BridgeConn>[
         for (final c in list)
           () {
@@ -8549,9 +8531,7 @@ class BlueClashBridge {
             },
         ],
       });
-      final tmp = File('${f.path}.tmp');
-      await tmp.writeAsString(payload);
-      await tmp.rename(f.path);
+      await f.writeAsStringAtomically(payload);
     } catch (_) {}
   }
 
@@ -8583,43 +8563,6 @@ class BlueClashBridge {
   }
 
   static Future<void> refreshLiveHostsAndBlStats(Ref ref) async {
-    try {
-      final h = await appPath.homeDirPath;
-      final sf = File('$h/blueclash_blacklist_stats.json');
-      if (sf.existsSync()) {
-        final raw = jsonDecode(await sf.readAsString());
-        if (raw is Map && blacklistRules.isNotEmpty) {
-          var changed = false;
-          final updated = <BlacklistRule>[];
-          for (final r in blacklistRules) {
-            final st = raw[r.id];
-            if (st is Map) {
-              final b = int.tryParse('${st['bytes'] ?? 0}') ?? r.blockedBytes;
-              final ht = int.tryParse('${st['hits'] ?? 0}') ?? r.hits;
-              if (b != r.blockedBytes || ht != r.hits) {
-                changed = true;
-                updated.add((
-                  id: r.id,
-                  target: r.target,
-                  kind: r.kind,
-                  matchSubdomain: r.matchSubdomain,
-                  note: r.note,
-                  enabled: r.enabled,
-                  upLimitKbps: r.upLimitKbps,
-                  downLimitKbps: r.downLimitKbps,
-                  blockedBytes: b,
-                  hits: ht,
-                ));
-                continue;
-              }
-            }
-            updated.add(r);
-          }
-          if (changed) blacklistRules = updated;
-        }
-      }
-    } catch (_) {}
-
     if (!isRunning(ref)) {
       _blConnPrev.clear();
       _blLastRateTs = null;
@@ -10598,9 +10541,14 @@ class BlueClashBridge {
     if (!dir.existsSync()) await dir.create(recursive: true);
     final ts = DateTime.now().millisecondsSinceEpoch;
     final dest = File(pkg_path.join(dir.path, 'custom_bg_$ts.$ext'));
-    final tmp = File('${dest.path}.tmp');
-    await tmp.writeAsBytes(bytes, flush: true);
-    await tmp.rename(dest.path);
+    final tmp = File('${dest.path}.$pid.tmp');
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(dest.path);
+    } catch (_) {
+      await tmp.delete().then((_) {}, onError: (_) {});
+      rethrow;
+    }
     await _cleanupManagedCustomBgs(dir, keepPath: dest.path);
     BlueSkinController.instance.setCustomBg(dest.path);
     if (homeOverride == null) {

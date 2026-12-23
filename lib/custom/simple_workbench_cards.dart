@@ -5133,19 +5133,17 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                                     cap: true,
                                   ),
                                 )
-                              : ListView.builder(
+                              : PrismListView(
                                   keyboardDismissBehavior:
                                       ScrollViewKeyboardDismissBehavior.onDrag,
                                   padding: _ehv(18, 10),
+                                  gap: 8,
                                   itemCount: visibleApps.length,
-                                  itemBuilder: (ctx, idx) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: _pickerAppRow(
-                                      ctx,
-                                      st,
-                                      visibleApps[idx],
-                                      targetName,
-                                    ),
+                                  itemBuilder: (ctx, idx) => _pickerAppRow(
+                                    ctx,
+                                    st,
+                                    visibleApps[idx],
+                                    targetName,
                                   ),
                                 ),
                         ),
@@ -8581,7 +8579,10 @@ extension _WorkbenchPagesExt on _SimpleWorkbenchState {
                             final n = await _FB.closeAllActiveConns(_gRef);
                             await _refreshConnsSnapshot();
                             if (mounted)
-                              _showBottomToast('已断开 $n 条活跃连接', 'info');
+                              _showBottomToast(
+                                n > 0 ? '已断开 $n 条活跃连接' : '已断开全部活跃连接',
+                                'info',
+                              );
                           },
                           glyph: AppGlyphs.close,
                           active: true,
