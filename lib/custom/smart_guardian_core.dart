@@ -1,6 +1,17 @@
 // ignore_for_file: require_trailing_commas, lines_longer_than_80_chars, unawaited_futures, curly_braces_in_flow_control_structures, invalid_use_of_protected_member
 part of 'smart_guardian.dart';
 
+final RegExp _guardianIpv4Rx = RegExp(r'\b(\d{1,3}(?:\.\d{1,3}){3})\b');
+
+bool _sameConnLists(List<ConnSnap> a, List<ConnSnap> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 extension GuardianCoreExt on GuardianNotifier {
   Future<void> moveAppToFallback({
     required String label,
@@ -1385,9 +1396,11 @@ extension GuardianCoreExt on GuardianNotifier {
     if (!Platform.isAndroid &&
         !Platform.isIOS &&
         _B.wakeupEnabled &&
-        _B.wakeupApps.isNotEmpty &&
-        (++_bgWakeTick % 2 == 0)) {
-      unawaited(_pollBoundWakeup(runningNow));
+        _B.wakeupApps.isNotEmpty) {
+      final interval = (!appVis && !runningNow) ? 10 : 2;
+      if (++_bgWakeTick % interval == 0) {
+        unawaited(_pollBoundWakeup(runningNow));
+      }
     }
     if (!appVis && !runningNow) return;
     _b1 = true;
@@ -1419,13 +1432,11 @@ extension GuardianCoreExt on GuardianNotifier {
                       low.contains('refused') ||
                       low.contains('unreachable')));
           if (isBlk) {
-            final ipMatch = RegExp(
-              r'\b(\d{1,3}(?:\.\d{1,3}){3})\b',
-            ).firstMatch(last.payload);
+            final ipMatch = _guardianIpv4Rx.firstMatch(last.payload);
             if (ipMatch != null && low.contains('direct')) {
               unawaited(_recBlk(ipMatch.group(1)!, '', '', '', '检测到直连连接超时'));
             } else if (_B.autoFo && _B.isRunning(ref)) {
-              unawaited(_tp(false, true));
+              unawaited(_tp(false));
             }
           }
         }
@@ -1749,8 +1760,8 @@ extension GuardianCoreExt on GuardianNotifier {
           if (a.name != b.name ||
               a.up != b.up ||
               a.dn != b.dn ||
-              a.conns != b.conns ||
-              a.rLbl != b.rLbl) {
+              a.rLbl != b.rLbl ||
+              !_sameConnLists(a.conns, b.conns)) {
             sameProcs = false;
             break;
           }
@@ -2093,8 +2104,7 @@ extension GuardianCoreExt on GuardianNotifier {
     }
   }
 
-  Future<void> _tp(bool manual, [bool fromLog = false]) async {
-    final _ = fromLog;
+  Future<void> _tp(bool manual) async {
     if (!manual && (!_B.isRunning(ref) || !_B.autoFo)) {
       return;
     }

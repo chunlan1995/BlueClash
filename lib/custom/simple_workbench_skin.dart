@@ -1924,6 +1924,8 @@ class _SkinWindow extends StatelessWidget {
     'assets/images/icon.png',
     width: 16,
     height: 16,
+    cacheWidth: 48,
+    cacheHeight: 48,
     fit: BoxFit.cover,
     errorBuilder: (ctx, err, stk) => const SizedBox.square(dimension: 16),
   );
@@ -2624,9 +2626,12 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                                   ),
                                   child: Text(
                                     '原版',
-                                    style: _sC2(
+                                    style: AppTextStyle.custom(
                                       c,
-                                    ).copyWith(color: _cWht, fontSize: 9.5),
+                                      size: 9.5,
+                                      leading: 12,
+                                      weight: FontWeight.w600,
+                                    ).copyWith(color: _cWht),
                                   ),
                                 ),
                               ),
@@ -2837,72 +2842,78 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                   ),
               ],
             ),
-            if (hasBg) ...<Widget>[
-              Row(
-                spacing: 8,
-                children: <Widget>[
-                  SizedBox(
-                    width: 68,
-                    child: Text(
-                      '背景可见度',
-                      style: _sC2(c, b: false).copyWith(color: _mu(c)),
+            if (hasBg)
+              ListenableBuilder(
+                listenable: ctrl,
+                builder: (sCtx, _) => Column(
+                  children: <Widget>[
+                    Row(
+                      spacing: 8,
+                      children: <Widget>[
+                        SizedBox(
+                          width: 68,
+                          child: Text(
+                            '背景可见度',
+                            style: _sC2(
+                              sCtx,
+                              b: false,
+                            ).copyWith(color: _mu(sCtx)),
+                          ),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            value: ctrl.customBgOpacity,
+                            min: 0.15,
+                            max: 0.95,
+                            onChanged: ctrl.setCustomBgOpacity,
+                            onChangeEnd: (_) => unawaited(_FB.savePrefs()),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 38,
+                          child: Text(
+                            '${(ctrl.customBgOpacity * 100).round()}%',
+                            textAlign: TextAlign.right,
+                            style: _sC2(sCtx),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  Expanded(
-                    child: Slider(
-                      value: ctrl.customBgOpacity,
-                      min: 0.15,
-                      max: 0.95,
-                      onChanged: (v) {
-                        ctrl.setCustomBgOpacity(v);
-                        _upd(() {});
-                      },
-                      onChangeEnd: (_) => unawaited(_FB.savePrefs()),
+                    Row(
+                      spacing: 8,
+                      children: <Widget>[
+                        SizedBox(
+                          width: 68,
+                          child: Text(
+                            '背景模糊度',
+                            style: _sC2(
+                              sCtx,
+                              b: false,
+                            ).copyWith(color: _mu(sCtx)),
+                          ),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            value: ctrl.customBgBlur,
+                            min: 0.0,
+                            max: 18.0,
+                            onChanged: ctrl.setCustomBgBlur,
+                            onChangeEnd: (_) => unawaited(_FB.savePrefs()),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 38,
+                          child: Text(
+                            ctrl.customBgBlur.toStringAsFixed(0),
+                            textAlign: TextAlign.right,
+                            style: _sC2(sCtx),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  SizedBox(
-                    width: 38,
-                    child: Text(
-                      '${(ctrl.customBgOpacity * 100).round()}%',
-                      textAlign: TextAlign.right,
-                      style: _sC2(c),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              Row(
-                spacing: 8,
-                children: <Widget>[
-                  SizedBox(
-                    width: 68,
-                    child: Text(
-                      '背景模糊度',
-                      style: _sC2(c, b: false).copyWith(color: _mu(c)),
-                    ),
-                  ),
-                  Expanded(
-                    child: Slider(
-                      value: ctrl.customBgBlur,
-                      min: 0.0,
-                      max: 18.0,
-                      onChanged: (v) {
-                        ctrl.setCustomBgBlur(v);
-                        _upd(() {});
-                      },
-                      onChangeEnd: (_) => unawaited(_FB.savePrefs()),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 38,
-                    child: Text(
-                      ctrl.customBgBlur.toStringAsFixed(0),
-                      textAlign: TextAlign.right,
-                      style: _sC2(c),
-                    ),
-                  ),
-                ],
-              ),
-            ],
           ],
         ),
       ),
@@ -3930,6 +3941,8 @@ extension _SkinGalleryExt on _SimpleWorkbenchState {
                       'assets/images/icon.png',
                       width: 34,
                       height: 34,
+                      cacheWidth: 102,
+                      cacheHeight: 102,
                     ),
                   ),
                 ),

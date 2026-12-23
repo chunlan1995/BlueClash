@@ -1653,6 +1653,7 @@ class BlueSkinController extends ChangeNotifier {
   int _customBgRev = 0;
   final Map<BlueSkinId, Map<SkinAssetSlot, String>> _skinAssets =
       <BlueSkinId, Map<SkinAssetSlot, String>>{};
+  final Map<BlueSkinId, int> _skinAssetRevs = <BlueSkinId, int>{};
   int _assetPackRev = 0;
   bool dark = false;
 
@@ -1664,6 +1665,7 @@ class BlueSkinController extends ChangeNotifier {
   double get customBgBlur => _customBgBlur;
   int get customBgRev => _customBgRev;
   int get assetPackRev => _assetPackRev;
+  int assetRevFor(BlueSkinId id) => _skinAssetRevs[id] ?? 0;
   bool get hasCustomBg =>
       _customBgPath != null && _customBgPath!.trim().isNotEmpty;
   String get caption =>
@@ -1698,14 +1700,38 @@ class BlueSkinController extends ChangeNotifier {
     return n;
   }
 
+  void _bumpSkinAssetRev(BlueSkinId id) {
+    _skinAssetRevs[id] = (_skinAssetRevs[id] ?? 0) + 1;
+  }
+
   void replaceSkinAssets(Map<BlueSkinId, Map<SkinAssetSlot, String>> next) {
+    final filtered = <BlueSkinId, Map<SkinAssetSlot, String>>{
+      for (final e in next.entries)
+        if (e.value.isNotEmpty) e.key: Map<SkinAssetSlot, String>.from(e.value),
+    };
+    final keys = <BlueSkinId>{..._skinAssets.keys, ...filtered.keys};
+    var anyChanged = false;
+    for (final id in keys) {
+      final prev = _skinAssets[id];
+      final cur = filtered[id];
+      var same = prev?.length == cur?.length;
+      if (same && prev != null && cur != null) {
+        for (final e in prev.entries) {
+          if (cur[e.key] != e.value) {
+            same = false;
+            break;
+          }
+        }
+      }
+      if (!same) {
+        _bumpSkinAssetRev(id);
+        anyChanged = true;
+      }
+    }
+    if (!anyChanged) return;
     _skinAssets
       ..clear()
-      ..addAll(<BlueSkinId, Map<SkinAssetSlot, String>>{
-        for (final e in next.entries)
-          if (e.value.isNotEmpty)
-            e.key: Map<SkinAssetSlot, String>.from(e.value),
-      });
+      ..addAll(filtered);
     _assetPackRev++;
     notifyListeners();
   }
@@ -1718,20 +1744,27 @@ class BlueSkinController extends ChangeNotifier {
       m.remove(slot);
       if (m.isEmpty) _skinAssets.remove(id);
     } else {
-      (_skinAssets[id] ??= <SkinAssetSlot, String>{})[slot] = clean;
+      final m = _skinAssets[id] ??= <SkinAssetSlot, String>{};
+      if (m[slot] == clean) return;
+      m[slot] = clean;
     }
+    _bumpSkinAssetRev(id);
     _assetPackRev++;
     notifyListeners();
   }
 
   void clearSkinAssets(BlueSkinId id) {
     if (_skinAssets.remove(id) == null) return;
+    _bumpSkinAssetRev(id);
     _assetPackRev++;
     notifyListeners();
   }
 
   void clearAllSkinAssets() {
     if (_skinAssets.isEmpty) return;
+    for (final id in _skinAssets.keys) {
+      _bumpSkinAssetRev(id);
+    }
     _skinAssets.clear();
     _assetPackRev++;
     notifyListeners();

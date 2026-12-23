@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -10,6 +11,36 @@ import 'blue_skin.dart';
 
 const _white = Color(0xFFFFFFFF);
 const _black = Color(0xFF000000);
+
+final Paint _sharedFill = Paint();
+final Paint _sharedStroke = Paint()..style = PaintingStyle.stroke;
+final Path _sharedPath = Path();
+
+final class _PictureLruCache {
+  _PictureLruCache(this.capacity);
+  final int capacity;
+  final LinkedHashMap<Object, ui.Picture> _entries =
+      LinkedHashMap<Object, ui.Picture>();
+
+  ui.Picture obtain(Object key, ui.Picture Function() build) {
+    final existing = _entries.remove(key);
+    if (existing != null) {
+      _entries[key] = existing;
+      return existing;
+    }
+    final next = build();
+    _entries[key] = next;
+    if (_entries.length > capacity) {
+      final oldestKey = _entries.keys.first;
+      final evicted = _entries.remove(oldestKey);
+      evicted?.dispose();
+    }
+    return next;
+  }
+}
+
+final _backdropPictureCache = _PictureLruCache(6);
+final _thumbPictureCache = _PictureLruCache(80);
 
 Radius _less(Radius r, double d) =>
     Radius.elliptical(math.max(0, r.x - d), math.max(0, r.y - d));
@@ -717,15 +748,14 @@ void _radial(
   c.save();
   c.translate(center.dx, center.dy);
   c.scale(sx, sy);
-  c.drawCircle(
-    Offset.zero,
-    r,
-    Paint()
-      ..shader = ui.Gradient.radial(Offset.zero, r, <Color>[
-        col,
-        col.withValues(alpha: 0),
-      ]),
-  );
+  _sharedFill
+    ..color = _white
+    ..shader = ui.Gradient.radial(Offset.zero, r, <Color>[
+      col,
+      col.withValues(alpha: 0),
+    ]);
+  c.drawCircle(Offset.zero, r, _sharedFill);
+  _sharedFill.shader = null;
   c.restore();
 }
 
@@ -759,19 +789,19 @@ void _floorGrid(
   final w = s.width, h = s.height;
   if (h - horizon < 8) return;
   final vp = Offset(w / 2, horizon);
-  final p = Paint()
+  _sharedStroke
+    ..shader = null
     ..strokeWidth = 1
-    ..style = PaintingStyle.stroke;
+    ..color = col.withValues(alpha: alpha * 0.8);
   for (var i = -verticals; i <= verticals; i++) {
     final x = w / 2 + i * (w / verticals) * 1.6;
-    p.color = col.withValues(alpha: alpha * 0.8);
-    c.drawLine(vp, Offset(x, h), p);
+    c.drawLine(vp, Offset(x, h), _sharedStroke);
   }
   for (var i = 0; i < rows; i++) {
     final z = ((i + phase * rows) % rows) / rows;
     final y = horizon + (h - horizon) * math.pow(z, 2.1);
-    p.color = col.withValues(alpha: alpha * (0.15 + 0.85 * z));
-    c.drawLine(Offset(0, y), Offset(w, y), p);
+    _sharedStroke.color = col.withValues(alpha: alpha * (0.15 + 0.85 * z));
+    c.drawLine(Offset(0, y), Offset(w, y), _sharedStroke);
   }
 }
 
@@ -2030,21 +2060,23 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
         c.drawCircle(Offset(x, y), r, p);
       }
     case BlueSkinId.kuromi:
-      final p = Paint();
+      _sharedFill.shader = null;
       for (var i = 0; i < 7; i++) {
         final a = t * tau * (1 + i % 2) + i * 1.1;
         final x = w * (0.14 + (i * 0.13) % 0.76) + math.cos(a) * 10;
         final y = h * (0.18 + (i * 0.19) % 0.68) + math.sin(a) * 8;
         final sz = 4.0 + (i % 3) * 1.6;
-        final d = Path()
+        _sharedPath
+          ..reset()
           ..moveTo(x, y - sz)
           ..lineTo(x + sz, y)
           ..lineTo(x, y + sz)
           ..lineTo(x - sz, y)
           ..close();
-        p.color = (i.isEven ? const Color(0xFFFF5CA8) : const Color(0xFFC68BFF))
-            .withValues(alpha: 0.32 + 0.18 * math.sin(a * 2));
-        c.drawPath(d, p);
+        _sharedFill.color =
+            (i.isEven ? const Color(0xFFFF5CA8) : const Color(0xFFC68BFF))
+                .withValues(alpha: 0.32 + 0.18 * math.sin(a * 2));
+        c.drawPath(_sharedPath, _sharedFill);
       }
     case BlueSkinId.pompompurin:
       for (var i = 0; i < 5; i++) {
@@ -2073,59 +2105,63 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
     case BlueSkinId.rct:
       final prog = (t * 4) % 1.0;
       final cx = -10 + (w + 20) * prog;
-      final p = Paint();
+      _sharedFill.shader = null;
       for (var k = 0; k < 3; k++) {
         final kx = cx - k * 12;
         final ky = h * (0.54 - 0.18 * math.sin((prog - k * 0.025) * tau));
-        p.color = k == 0 ? const Color(0xFFF2B705) : const Color(0xFFD93829);
+        _sharedFill.color = k == 0
+            ? const Color(0xFFF2B705)
+            : const Color(0xFFD93829);
         c.drawRect(
           Rect.fromCenter(center: Offset(kx, ky), width: 9, height: 6),
-          p,
+          _sharedFill,
         );
       }
     case BlueSkinId.minecraft:
-      final p = Paint()
+      _sharedFill
+        ..shader = null
         ..color = dark ? const Color(0x1EFFFFFF) : const Color(0xCCFFFFFF);
       for (var i = 0; i < 3; i++) {
         final x = ((t * (0.8 + i * 0.25) + i * 0.34) % 1.0) * (w + 180) - 90;
         final y = h * (0.12 + i * 0.11);
-        c.drawRect(Rect.fromLTWH(x, y, 56 + i * 14.0, 14), p);
+        c.drawRect(Rect.fromLTWH(x, y, 56 + i * 14.0, 14), _sharedFill);
       }
     case BlueSkinId.zelda:
       final pulse = 0.5 + 0.5 * math.sin(t * tau * 3);
       final zc = Offset(w * 0.78, h * 0.28);
       final zr = short * (0.16 + 0.03 * pulse);
-      c.drawCircle(
-        zc,
-        zr,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = const Color(
-            0xFF38C9FF,
-          ).withValues(alpha: 0.22 + 0.24 * pulse),
-      );
-      final dp = Paint()..color = const Color(0x6638C9FF);
+      _sharedStroke
+        ..shader = null
+        ..strokeWidth = 1.6
+        ..color = const Color(
+          0xFF38C9FF,
+        ).withValues(alpha: 0.22 + 0.24 * pulse);
+      c.drawCircle(zc, zr, _sharedStroke);
+      _sharedFill
+        ..shader = null
+        ..color = const Color(0x6638C9FF);
       for (var i = 0; i < 5; i++) {
         final prog = (t * 1.6 + i * 0.2) % 1.0;
         c.drawCircle(
           Offset(w * (0.18 + i * 0.16), h * (0.92 - prog * 0.82)),
           2.2,
-          dp,
+          _sharedFill,
         );
       }
     case BlueSkinId.pokemon:
-      final p = Paint();
+      _sharedFill.shader = null;
       for (var i = 0; i < 5; i++) {
         final a = t * tau * 2 + i * 1.25;
         final x = w * (0.14 + i * 0.18) + math.cos(a) * 12;
         final y = h * (0.2 + (i % 3) * 0.26) + math.sin(a) * 10;
-        p.color = (i.isEven ? const Color(0xFFFFCB05) : const Color(0xFFE03434))
-            .withValues(alpha: dark ? 0.35 : 0.4);
-        c.drawCircle(Offset(x, y), 3.2, p);
+        _sharedFill.color =
+            (i.isEven ? const Color(0xFFFFCB05) : const Color(0xFFE03434))
+                .withValues(alpha: dark ? 0.35 : 0.4);
+        c.drawCircle(Offset(x, y), 3.2, _sharedFill);
       }
     case BlueSkinId.animalcrossing:
-      final p = Paint()
+      _sharedFill
+        ..shader = null
         ..color = dark ? const Color(0x475AD4A1) : const Color(0x4D2EA374);
       for (var i = 0; i < 5; i++) {
         final prog = (t * 1.1 + i * 0.21) % 1.0;
@@ -2133,7 +2169,7 @@ void paintSkinAmbient(Canvas c, Size s, BlueSkin skin, bool dark, double t) {
         final y = h * prog;
         c.drawOval(
           Rect.fromCenter(center: Offset(x, y), width: 9, height: 5),
-          p,
+          _sharedFill,
         );
       }
     default:
@@ -2149,8 +2185,24 @@ class _BackdropPainter extends CustomPainter {
   final bool animated;
 
   @override
-  void paint(Canvas canvas, Size size) =>
-      paintSkinBackdrop(canvas, size, skin, dark, page, animated: animated);
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final key = (
+      skin.id,
+      dark,
+      page.toARGB32(),
+      animated,
+      size.width.round(),
+      size.height.round(),
+    );
+    final pic = _backdropPictureCache.obtain(key, () {
+      final rec = ui.PictureRecorder();
+      final c = Canvas(rec, Offset.zero & size);
+      paintSkinBackdrop(c, size, skin, dark, page, animated: animated);
+      return rec.endRecording();
+    });
+    canvas.drawPicture(pic);
+  }
 
   @override
   bool shouldRepaint(covariant _BackdropPainter old) =>
@@ -2871,11 +2923,12 @@ class SkinEmblem extends StatelessWidget {
       final pixelArt = BlueSkinController.isPixelArtSkin(id);
       final img = Image.file(
         File(realPath),
-        key: ValueKey<String>('$realPath#${ctrl.assetPackRev}'),
+        key: ValueKey<String>('$realPath#${ctrl.assetRevFor(id)}'),
         width: size,
         height: size,
         fit: BoxFit.contain,
         cacheWidth: (size * 3).round().clamp(32, 256),
+        cacheHeight: (size * 3).round().clamp(32, 256),
         gaplessPlayback: true,
         filterQuality: pixelArt ? FilterQuality.none : FilterQuality.medium,
         errorBuilder: (_, _, _) => hasSkinEmblem(id)
@@ -2932,13 +2985,15 @@ class SkinBackdrop extends StatefulWidget {
 }
 
 class _SkinBackdropState extends State<SkinBackdrop>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _period = Duration(seconds: 60);
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
     duration: _period,
   );
   ValueNotifier<double>? _tick;
+  bool _appActive = true;
+  bool _tickerEnabled = true;
 
   String get _resolvedSkinBgPath =>
       (widget.skinAssetBgPath ??
@@ -2955,6 +3010,8 @@ class _SkinBackdropState extends State<SkinBackdrop>
 
   bool get _live => widget.animate && widget.skin.ambient && !_hasRealSkinBg;
 
+  bool get _shouldTick => _live && _appActive && _tickerEnabled;
+
   ValueListenable<double> get _ambientSource {
     if (widget.fps <= 0) return _ctrl;
     return _tick ??= ValueNotifier<double>(_ctrl.value);
@@ -2968,6 +3025,14 @@ class _SkinBackdropState extends State<SkinBackdrop>
     }
   }
 
+  void _syncPlayback() {
+    if (_shouldTick && !_ctrl.isAnimating) {
+      _ctrl.repeat();
+    } else if (!_shouldTick && _ctrl.isAnimating) {
+      _ctrl.stop();
+    }
+  }
+
   void _onTick() {
     final steps = _period.inSeconds * widget.fps;
     final next = (_ctrl.value * steps).floorToDouble() / steps;
@@ -2978,8 +3043,24 @@ class _SkinBackdropState extends State<SkinBackdrop>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final st = WidgetsBinding.instance.lifecycleState;
+    _appActive = st == null || st == AppLifecycleState.resumed;
     _syncListener();
-    if (_live) _ctrl.repeat();
+    _syncPlayback();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _syncPlayback();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appActive = state == AppLifecycleState.resumed;
+    _syncPlayback();
   }
 
   @override
@@ -2988,15 +3069,12 @@ class _SkinBackdropState extends State<SkinBackdrop>
     if (oldWidget.fps != widget.fps) {
       _syncListener();
     }
-    if (_live && !_ctrl.isAnimating) {
-      _ctrl.repeat();
-    } else if (!_live && _ctrl.isAnimating) {
-      _ctrl.stop();
-    }
+    _syncPlayback();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ctrl.removeListener(_onTick);
     _ctrl.dispose();
     _tick?.dispose();
@@ -3018,7 +3096,7 @@ class _SkinBackdropState extends State<SkinBackdrop>
         ? widget.customBgRev
         : (widget.assetPackRev != 0
               ? widget.assetPackRev
-              : BlueSkinController.instance.assetPackRev);
+              : BlueSkinController.instance.assetRevFor(widget.skin.id));
     final pixelArt =
         !usingCustom && BlueSkinController.isPixelArtSkin(widget.skin.id);
     Widget staticBackdrop() => RepaintBoundary(
@@ -3093,6 +3171,17 @@ class _ThumbPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final key = (skin.id, dark, size.width.round(), size.height.round());
+    final pic = _thumbPictureCache.obtain(key, () {
+      final rec = ui.PictureRecorder();
+      _paintUncached(Canvas(rec, Offset.zero & size), size);
+      return rec.endRecording();
+    });
+    canvas.drawPicture(pic);
+  }
+
+  void _paintUncached(Canvas canvas, Size size) {
     final b = dark ? Brightness.dark : Brightness.light;
     final sf = skin.surfacesFor(skin.resolve(b));
     final page =
@@ -3253,7 +3342,7 @@ class SkinThumb extends StatelessWidget {
           children: <Widget>[
             Image.file(
               File(thumbPath),
-              key: ValueKey<String>('$thumbPath#${ctrl.assetPackRev}'),
+              key: ValueKey<String>('$thumbPath#${ctrl.assetRevFor(skin.id)}'),
               fit: BoxFit.cover,
               cacheWidth: 240,
               gaplessPlayback: true,
@@ -3271,11 +3360,14 @@ class SkinThumb extends StatelessWidget {
                 bottom: 5,
                 child: Image.file(
                   File(emblemPath),
-                  key: ValueKey<String>('$emblemPath#${ctrl.assetPackRev}'),
+                  key: ValueKey<String>(
+                    '$emblemPath#${ctrl.assetRevFor(skin.id)}',
+                  ),
                   width: 22,
                   height: 22,
                   fit: BoxFit.contain,
                   cacheWidth: 64,
+                  cacheHeight: 64,
                   gaplessPlayback: true,
                   filterQuality: pixelArt
                       ? FilterQuality.none

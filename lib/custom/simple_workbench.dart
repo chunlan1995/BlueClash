@@ -263,7 +263,7 @@ class _WorkbenchBackdropHost extends StatelessWidget {
           customBgBlur: ctrl.customBgBlur,
           customBgRev: ctrl.customBgRev,
           skinAssetBgPath: skinBg,
-          assetPackRev: ctrl.assetPackRev,
+          assetPackRev: ctrl.assetRevFor(skin.id),
         );
       },
     );
@@ -549,7 +549,9 @@ class _LivingPowerOrbState extends State<_LivingPowerOrb>
                 children: <Widget>[
                   Image.file(
                     File(orbPath),
-                    key: ValueKey<String>('$orbPath#${ctrl.assetPackRev}'),
+                    key: ValueKey<String>(
+                      '$orbPath#${ctrl.assetRevFor(ctrl.skin.id)}',
+                    ),
                     fit: BoxFit.cover,
                     cacheWidth: 256,
                     gaplessPlayback: true,
@@ -932,13 +934,7 @@ class _LiveTrafficCardState extends State<_LiveTrafficCard>
   double _dispFrom = 0.0;
   double _dispTo = 0.0;
 
-  bool get _hasFlowData {
-    if (widget.speedBps > 0) return true;
-    for (final v in _buf) {
-      if (v > 0) return true;
-    }
-    return false;
-  }
+  bool get _hasFlowData => widget.speedBps > 0;
 
   bool get _shouldAnimate => widget.running && _hasFlowData;
 
@@ -3651,6 +3647,8 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                           'assets/images/icon.png',
                           width: 36,
                           height: 36,
+                          cacheWidth: 108,
+                          cacheHeight: 108,
                           fit: BoxFit.cover,
                           errorBuilder: (ctx, err, stk) => DecoratedBox(
                             decoration: _rBox(_cB, 12, gradient: _gPri),
@@ -3792,6 +3790,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     bool run,
     bool isDesktop,
     bool isCompact,
+    List<SubRichItem> richSubs,
   ) {
     return Consumer(
       builder: (tCtx, tRef, _) {
@@ -3821,7 +3820,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             return _buildSubsPage(
               tCtx,
               tRef.read(guardianProvider),
-              _FB.watchRichProfiles(tRef),
+              richSubs,
               run,
               isDesktop,
             );
@@ -3848,7 +3847,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             return _buildCountryPage(
               tCtx,
               tRef.read(guardianProvider),
-              _FB.watchRichProfiles(tRef),
+              richSubs,
               isDesktop,
             );
           case 3:
@@ -3978,7 +3977,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
             return _buildOverviewPage(
               tCtx,
               tRef.read(guardianProvider),
-              _FB.watchRichProfiles(tRef),
+              richSubs,
               run,
               sysPx,
               tunOn,
@@ -3987,6 +3986,27 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
         }
       },
     );
+  }
+
+  void _syncAutoUpdateOnConnect(bool run) {
+    if (run && !_prevRunForUpd) {
+      _prevRunForUpd = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_prevRunForUpd) return;
+        _autoUpdTimer?.cancel();
+        _autoUpdTimer = Timer(const Duration(seconds: 3), () {
+          if (!mounted) return;
+          unawaited(
+            BlueUpdater.instance.maybeAutoCheck(
+              enabled: _FB.isAutoCheckUpdate(ref),
+              onProxyConnected: true,
+            ),
+          );
+        });
+      });
+    } else if (!run && _prevRunForUpd) {
+      _prevRunForUpd = false;
+    }
   }
 
   @override
@@ -4040,21 +4060,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
           });
         }
       }
-      if (run && !_prevRunForUpd) {
-        _prevRunForUpd = true;
-        _autoUpdTimer?.cancel();
-        _autoUpdTimer = Timer(const Duration(seconds: 3), () {
-          if (!mounted) return;
-          unawaited(
-            BlueUpdater.instance.maybeAutoCheck(
-              enabled: _FB.isAutoCheckUpdate(ref),
-              onProxyConnected: true,
-            ),
-          );
-        });
-      } else if (!run && _prevRunForUpd) {
-        _prevRunForUpd = false;
-      }
+      _syncAutoUpdateOnConnect(run);
       const titles = _kTabTitles;
       return Surface(
         color: SurfaceLevel.page.colorOf(cs),
@@ -4102,7 +4108,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                                   final isDesktop = box.maxWidth >= 820;
                                   final isCompact = box.maxWidth < 720;
                                   final cacheSig =
-                                      '${skin.id.name}:$_skDk:${BlueSkinController.instance.hasCustomBg}:${BlueSkinController.instance.assetPackRev}:${_FB.splitTunnelRev}:$isDesktop:$isCompact:${scrollBottom.round()}:$run:$curSubSig:$_busy:$_startStage:$_syncingAll';
+                                      '${skin.id.name}:$_skDk:${BlueSkinController.instance.hasCustomBg}:${BlueSkinController.instance.assetRevFor(skin.id)}:${_FB.splitTunnelRev}:$isDesktop:$isCompact:${scrollBottom.round()}:$run:$curSubSig:$_busy:$_startStage:$_syncingAll';
                                   if (cacheSig != _tabCacheSig) {
                                     _tabCacheSig = cacheSig;
                                     _tabSlots.fillRange(
@@ -4137,6 +4143,7 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
                                           run,
                                           isDesktop,
                                           isCompact,
+                                          richSubs,
                                         ),
                                       ),
                                     );

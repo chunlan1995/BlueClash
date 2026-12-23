@@ -1352,6 +1352,7 @@ class BlueClashBridge {
   static List<SubRichItem> watchRichProfiles(WidgetRef ref) {
     try {
       final list = ref.watch(profilesProvider);
+      final updatingKeys = ref.watch(updatingKeysProvider);
       final ntf = ref.read(profilesProvider.notifier);
       final curId = ref.watch(currentProfileIdProvider);
       return <SubRichItem>[
@@ -1361,7 +1362,7 @@ class BlueClashBridge {
             final lbl = p.realLabel.trim().isNotEmpty
                 ? p.realLabel.trim()
                 : '订阅 #${p.id}';
-            final upd = ref.watch(isUpdatingProvider(p.updatingKey));
+            final upd = updatingKeys.contains(p.updatingKey);
             final info = p.subscriptionInfo;
             final used = (info != null) ? (info.upload + info.download) : 0;
             final tot = info?.total ?? 0;

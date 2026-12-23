@@ -44,8 +44,12 @@ def compute_next_version(
 
 def compute_build_code(version: tuple[int, int, int], run_number: int) -> int:
     major, minor, patch = version
-    base = 2030000000 + major * 100000 + minor * 1000 + patch * 10
-    return base + (max(run_number, 0) % 10)
+    run = max(run_number, 0)
+    if major >= 3:
+        if major > 13 or minor >= 100 or patch >= 1000:
+            raise ValueError(f'Version out of build-code range: {version}')
+        return 2030300000 + (major - 3) * 10000000 + minor * 100000 + patch * 100 + (run % 100)
+    return 2030000000 + major * 100000 + minor * 1000 + patch * 10 + (run % 10)
 
 
 def collect_git_tags(repo_root: pathlib.Path, include_remote: bool) -> list[str]:

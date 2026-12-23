@@ -45,9 +45,46 @@ jobs:
       - id: v
         run: python3 tool/calc_version.py
 
+  prepare:
+    name: Prepare (Format, Analyze & CA Bundle)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Fetch CA Certificates
+        env:
+          CA_BUNDLE: cacert-2026-09-25.pem
+          CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
+        run: |
+          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
+          mkdir -p "$(dirname "$bundle")"
+          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
+          echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ca-bundle
+          path: core/Clash.Meta/component/ca/ca-certificates.crt
+          retention-days: 1
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '${{ env.FLUTTER_VERSION }}'
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Verify Formatting & Analysis
+        run: |
+          dart format --output=none --set-exit-if-changed lib/custom
+          flutter analyze --no-fatal-infos lib/custom lib/application.dart lib/manager/hotkey_manager.dart lib/pages/home.dart lib/providers/action.dart lib/providers/actions/setup.dart lib/views/navigation.dart lib/core/interface.dart lib/core/lib.dart
+
   build:
     name: Build ${{ matrix.platform }} (${{ matrix.arch }})
-    needs: [version]
+    needs: [version, prepare]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     strategy:
@@ -109,6 +146,13 @@ jobs:
           cache: true
           cache-dependency-path: core/go.sum
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            plugins/rust_api/rust
+            services/helper
+          key: ${{ matrix.platform }}-${{ matrix.arch }}
+
       - if: matrix.platform == 'android'
         uses: actions/setup-java@v4
         with:
@@ -143,22 +187,11 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Verify Formatting & Analysis
-        shell: bash
-        run: |
-          dart format --output=none --set-exit-if-changed lib/custom
-          flutter analyze --no-fatal-infos lib/custom lib/application.dart lib/manager/hotkey_manager.dart lib/pages/home.dart lib/providers/action.dart lib/providers/actions/setup.dart lib/views/navigation.dart lib/core/interface.dart lib/core/lib.dart
-
-      - name: Fetch CA Certificates
-        shell: bash
-        env:
-          CA_BUNDLE: cacert-2026-09-25.pem
-          CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
-        run: |
-          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
-          mkdir -p "$(dirname "$bundle")"
-          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
-          (echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -) || (echo "$CA_BUNDLE_SHA256  $bundle" | shasum -a 256 -c -)
+      - name: Download CA Certificates
+        uses: actions/download-artifact@v4
+        with:
+          name: ca-bundle
+          path: core/Clash.Meta/component/ca
 
       - if: matrix.platform == 'macos' && matrix.arch == 'amd64'
         name: Disable Impeller on Intel macOS
@@ -177,7 +210,7 @@ jobs:
         run: dart tool/package.dart android --arch arm64 --env stable --tag "v$APP_VER" -v
 
       - if: matrix.platform == 'windows'
-        name: Build Windows EXE
+        name: Build Windows EXE & ZIP
         shell: bash
         env:
           APP_VER: '${{ needs.version.outputs.ver }}'
@@ -188,7 +221,6 @@ jobs:
         shell: bash
         env:
           APP_VER: '${{ needs.version.outputs.ver }}'
-          FLUTTER_MACOS_ARM64_ONLY: '${{ matrix.arch == ''arm64'' }}'
         run: dart tool/package.dart macos --env stable --tag "v$APP_VER" -v
 
       - name: Cleanup Android Signing Material
@@ -204,26 +236,73 @@ jobs:
 
   release:
     name: Publish Release (Android, Windows & macOS)
-    needs: [version, build]
-    if: ${{ !cancelled() && needs.version.result == 'success' }}
+    needs: [version, prepare, build]
+    if: ${{ needs.version.result == 'success' && needs.prepare.result == 'success' && needs.build.result == 'success' }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: ./dist
+          path: ./parts
           pattern: 'custom-*'
-          merge-multiple: true
-      - name: SHA256SUMS
+          merge-multiple: false
+      - name: Merge Manifests & Verify Checksums
         env:
           APP_VER: '${{ needs.version.outputs.ver }}'
         run: |
-          cd ./dist
-          rm -f BlueClash-*-SHA256SUMS SHA256SUMS.txt
-          sha256sum BlueClash-* > "BlueClash-${APP_VER}-SHA256SUMS"
-          cp "BlueClash-${APP_VER}-SHA256SUMS" SHA256SUMS.txt
-          cat "BlueClash-${APP_VER}-SHA256SUMS" && ls -lh
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, shutil, sys
+
+          ver = os.environ['APP_VER']
+          parts = sorted(p for p in pathlib.Path('parts').iterdir() if p.is_dir())
+          expected_dirs = {
+              'custom-android-arm64',
+              'custom-windows-amd64',
+              'custom-macos-arm64',
+              'custom-macos-amd64',
+          }
+          found_dirs = {p.name for p in parts}
+          missing = expected_dirs - found_dirs
+          if missing:
+              sys.exit(f'Missing build artifacts: {sorted(missing)}')
+
+          out = pathlib.Path('dist')
+          out.mkdir(parents=True, exist_ok=True)
+          entries = []
+          seen = set()
+          for d in parts:
+              mf = d / 'manifest.json'
+              if not mf.exists():
+                  sys.exit(f'Missing manifest.json in {d}')
+              data = json.loads(mf.read_text(encoding='utf-8'))
+              for entry in data['artifacts']:
+                  name = entry['name']
+                  if name in seen:
+                      sys.exit(f'Duplicate artifact: {name}')
+                  seen.add(name)
+                  src = d / name
+                  h = hashlib.sha256()
+                  with src.open('rb') as f:
+                      for chunk in iter(lambda: f.read(1 << 20), b''):
+                          h.update(chunk)
+                  digest = h.hexdigest()
+                  if digest != entry['sha256']:
+                      sys.exit(f'SHA256 mismatch for {src}: {digest} != {entry["sha256"]}')
+                  shutil.copy2(src, out / name)
+                  entries.append(entry)
+
+          entries.sort(key=lambda e: e['name'])
+          checksums_name = f'BlueClash-{ver}-SHA256SUMS'
+          sums_text = ''.join(f'{e["sha256"]}  {e["name"]}\n' for e in entries)
+          (out / checksums_name).write_text(sums_text, encoding='utf-8')
+          (out / 'SHA256SUMS.txt').write_text(sums_text, encoding='utf-8')
+          (out / 'manifest.json').write_text(
+              json.dumps({'checksums': checksums_name, 'artifacts': entries}, indent=2) + '\n',
+              encoding='utf-8',
+          )
+          print(sums_text)
+          PY
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.ver }}

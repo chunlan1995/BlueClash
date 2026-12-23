@@ -59,6 +59,8 @@ class SkinWindowHeaderBar extends StatelessWidget {
     'assets/images/icon.png',
     width: 16,
     height: 16,
+    cacheWidth: 48,
+    cacheHeight: 48,
     fit: BoxFit.cover,
     errorBuilder: (ctx, err, stk) => const SizedBox.square(dimension: 16),
   );
@@ -87,7 +89,7 @@ class SkinWindowHeaderBar extends StatelessWidget {
         children: <Widget>[
           Image.file(
             File(tbPath),
-            key: ValueKey<String>('$tbPath#${ctrl.assetPackRev}'),
+            key: ValueKey<String>('$tbPath#${ctrl.assetRevFor(skin.id)}'),
             fit: BoxFit.cover,
             cacheWidth: 1024,
             gaplessPlayback: true,
