@@ -2230,62 +2230,54 @@ class _SimpleWorkbenchState extends ConsumerState<SimpleWorkbenchView> {
     _autoUpdTimer?.cancel();
     _blPollTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onHkKeyEvent);
-    for (final c in <TextEditingController>[
-      _cSearchCtrl,
-      _bAddCtrl,
-      _aSearchCtrl,
-      _pkSearchCtrl,
-      _subNameCtrl,
-      _subUrlCtrl,
-      _subAgeCtrl,
-      _subIntCtrl,
-      _subYamlCtrl,
-      _blSearchCtrl,
-      _blTargetsCtrl,
-      _blNoteCtrl,
-      _impUrlCtrl,
-      _impNameCtrl,
-      _impAgeCtrl,
-      _connSearchCtrl,
-      _logSearchCtrl,
-      _wizUrlCtrl,
-      _wizNameCtrl,
-      _wakeSearchCtrl,
-      _stYamlCtrl,
-      _stCidrCtrl,
-      _stDomainCtrl,
-      _stDnsCtrl,
-    ]) {
-      c.dispose();
-    }
-    for (final f in <FocusNode>[
-      _cSearchFocus,
-      _bAddFocus,
-      _aSearchFocus,
-      _pkSearchFocus,
-      _subNameFocus,
-      _subUrlFocus,
-      _subAgeFocus,
-      _subIntFocus,
-      _subYamlFocus,
-      _blSearchFocus,
-      _blTargetsFocus,
-      _blNoteFocus,
-      _impUrlFocus,
-      _impNameFocus,
-      _impAgeFocus,
-      _connSearchFocus,
-      _logSearchFocus,
-      _wizUrlFocus,
-      _wizNameFocus,
-      _wakeSearchFocus,
-      _stYamlFocus,
-      _stCidrFocus,
-      _stDomainFocus,
-      _stDnsFocus,
-    ]) {
-      f.dispose();
-    }
+    _cSearchCtrl.dispose();
+    _bAddCtrl.dispose();
+    _aSearchCtrl.dispose();
+    _pkSearchCtrl.dispose();
+    _subNameCtrl.dispose();
+    _subUrlCtrl.dispose();
+    _subAgeCtrl.dispose();
+    _subIntCtrl.dispose();
+    _subYamlCtrl.dispose();
+    _blSearchCtrl.dispose();
+    _blTargetsCtrl.dispose();
+    _blNoteCtrl.dispose();
+    _impUrlCtrl.dispose();
+    _impNameCtrl.dispose();
+    _impAgeCtrl.dispose();
+    _connSearchCtrl.dispose();
+    _logSearchCtrl.dispose();
+    _wizUrlCtrl.dispose();
+    _wizNameCtrl.dispose();
+    _wakeSearchCtrl.dispose();
+    _stYamlCtrl.dispose();
+    _stCidrCtrl.dispose();
+    _stDomainCtrl.dispose();
+    _stDnsCtrl.dispose();
+    _cSearchFocus.dispose();
+    _bAddFocus.dispose();
+    _aSearchFocus.dispose();
+    _pkSearchFocus.dispose();
+    _subNameFocus.dispose();
+    _subUrlFocus.dispose();
+    _subAgeFocus.dispose();
+    _subIntFocus.dispose();
+    _subYamlFocus.dispose();
+    _blSearchFocus.dispose();
+    _blTargetsFocus.dispose();
+    _blNoteFocus.dispose();
+    _impUrlFocus.dispose();
+    _impNameFocus.dispose();
+    _impAgeFocus.dispose();
+    _connSearchFocus.dispose();
+    _logSearchFocus.dispose();
+    _wizUrlFocus.dispose();
+    _wizNameFocus.dispose();
+    _wakeSearchFocus.dispose();
+    _stYamlFocus.dispose();
+    _stCidrFocus.dispose();
+    _stDomainFocus.dispose();
+    _stDnsFocus.dispose();
     super.dispose();
   }
 

@@ -1303,18 +1303,24 @@ void main() {
   group('_setupConfig via the real SetupAction', () {
     late Directory tempDir;
     late String? originalLastConfigMd5;
+    late bool originalSimpleTakeover;
 
     setUpAll(() async {
       tempDir = Directory.systemTemp.createTempSync('setup_action_test');
       await useAppPaths(tempDir);
       loadAppLocalizations(const Locale('en'));
       originalLastConfigMd5 = globalState.lastConfigMd5;
+      originalSimpleTakeover = BlueClashBridge.simpleTakeover;
       globalState.packageInfo = PackageInfo(
         appName: 'BlueClash',
         packageName: 'com.blueclash.app',
         version: '0.0.0',
         buildNumber: '0',
       );
+    });
+
+    setUp(() {
+      BlueClashBridge.simpleTakeover = false;
     });
 
     tearDownAll(() {
@@ -1325,6 +1331,7 @@ void main() {
 
     tearDown(() {
       globalState.lastConfigMd5 = originalLastConfigMd5;
+      BlueClashBridge.simpleTakeover = originalSimpleTakeover;
     });
 
     // profileId: null routes getProfile/setupState around the database and

@@ -14,9 +14,7 @@ import 'package:blue_clash/common/common.dart';
 import 'package:blue_clash/core/core.dart';
 import 'package:blue_clash/database/database.dart';
 import 'package:blue_clash/enum/enum.dart';
-import 'package:blue_clash/models/models.dart'; // v128_pure_core_bridge
-// v129_qr_wake_defaults
-import 'package:blue_clash/common/window.dart';
+import 'package:blue_clash/models/models.dart';
 import 'package:blue_clash/plugins/app.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:archive/archive_io.dart';
@@ -8928,7 +8926,7 @@ class BlueClashBridge {
   static Future<void> triggerWakeupForApp(Ref ref, WakeupAppItem item) async {
     wakeupLastEvent = '${item.label} · ${nowShortStr()}';
     if (wakeupActionMode == 'wake_app_first') {
-      unawaited(window?.show());
+      unawaited(windowPort?.show());
     }
     if (!isRunning(ref)) {
       await setRunning(ref, true);
@@ -8996,7 +8994,7 @@ class BlueClashBridge {
       );
       wakeupLastEvent = '$label · ${nowShortStr()}';
       if (mode == 'wake_app_first') {
-        unawaited(window?.show());
+        unawaited(windowPort?.show());
       }
       if (!isRunning(ref)) {
         await setRunning(ref, true);

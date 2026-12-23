@@ -11,7 +11,7 @@ import 'package:blue_clash/providers/config.dart';
 import 'package:blue_clash/providers/database.dart';
 import 'package:blue_clash/providers/mitm.dart';
 import 'package:blue_clash/providers/state.dart';
-import 'package:blue_clash/views/navigation.dart';
+import 'package:blue_clash/ui/icons/app_glyphs.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -19,11 +19,46 @@ import 'package:riverpod/riverpod.dart';
 
 import '../helpers/test_profiles.dart';
 
+class _TestNavigationPort implements NavigationPort {
+  const _TestNavigationPort();
+
+  @override
+  List<NavigationItem> getItems({
+    bool openLogs = false,
+    bool hasProxies = false,
+    bool capturing = false,
+  }) => [
+    NavigationItem(
+      glyph: AppGlyphs.dashboard,
+      label: PageLabel.dashboard,
+      builder: (_) => const SizedBox.shrink(),
+    ),
+    NavigationItem(
+      glyph: AppGlyphs.profiles,
+      label: PageLabel.profiles,
+      builder: (_) => const SizedBox.shrink(),
+    ),
+    NavigationItem(
+      glyph: AppGlyphs.requests,
+      label: PageLabel.requests,
+      modes: capturing
+          ? const [NavigationItemMode.mobile, NavigationItemMode.desktop]
+          : const [NavigationItemMode.desktop, NavigationItemMode.more],
+      builder: (_) => const SizedBox.shrink(),
+    ),
+    NavigationItem(
+      glyph: AppGlyphs.tools,
+      label: PageLabel.tools,
+      builder: (_) => const SizedBox.shrink(),
+    ),
+  ];
+}
+
 void main() {
   late ProviderContainer container;
 
   setUp(() {
-    navigationPort = navigation;
+    navigationPort = const _TestNavigationPort();
     addTearDown(() => navigationPort = null);
     container = ProviderContainer(
       overrides: [profilesProvider.overrideWith(TestProfiles.new)],

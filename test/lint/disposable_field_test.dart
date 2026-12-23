@@ -29,6 +29,9 @@ const _allowed = {
   // `Window` is the process-wide desktop window singleton; the notifier tracks
   // whether it is shown for the whole run.
   'lib/common/window.dart#_shown',
+  // `BlueSkinController` is a private-constructor process singleton; its
+  // title notifier outlives every mounted window header bar.
+  'lib/custom/blue_skin.dart#titleListenable',
 };
 
 final _declaration = RegExp(

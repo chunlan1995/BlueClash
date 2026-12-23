@@ -69,6 +69,11 @@ jobs:
           path: core/Clash.Meta/component/ca/ca-certificates.crt
           retention-days: 1
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: plugins/rust_api/rust
+          key: prepare-ubuntu-amd64
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -80,7 +85,10 @@ jobs:
       - name: Verify Formatting & Analysis
         run: |
           dart format --output=none --set-exit-if-changed lib/custom
-          flutter analyze --no-fatal-infos lib/custom lib/application.dart lib/manager/hotkey_manager.dart lib/pages/home.dart lib/providers/action.dart lib/providers/actions/setup.dart lib/views/navigation.dart lib/core/interface.dart lib/core/lib.dart
+          flutter analyze --no-fatal-infos lib/custom lib/application.dart lib/manager/core_manager.dart lib/manager/hotkey_manager.dart lib/pages/home.dart lib/providers/action.dart lib/providers/actions/setup.dart lib/views/navigation.dart lib/core/controller.dart lib/core/interface.dart lib/core/lib.dart
+
+      - name: Run Lint & Custom Tests
+        run: bash tool/test_fast.sh test/lint test/custom
 
   build:
     name: Build ${{ matrix.platform }} (${{ matrix.arch }})
