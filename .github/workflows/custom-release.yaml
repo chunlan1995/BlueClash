@@ -2,6 +2,27 @@ name: BlueClash Release (Android, Windows & macOS)
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_run_id:
+        description: 'Existing workflow run ID to republish artifacts from (skips rebuild)'
+        required: false
+        type: string
+        default: ''
+      publish_version:
+        description: 'Version to publish (e.g. 3.0.16, required when publish_run_id is set)'
+        required: false
+        type: string
+        default: ''
+      allow_partial:
+        description: 'Allow publishing without all 4 platforms'
+        required: false
+        type: boolean
+        default: false
+      release_notes:
+        description: 'Optional release body text override'
+        required: false
+        type: string
+        default: ''
   push:
     branches: [main]
     paths:
@@ -34,6 +55,7 @@ env:
 jobs:
   version:
     name: Next Version (>= v3.0.0)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_run_id == '' }}
     runs-on: ubuntu-latest
     outputs:
       ver: '${{ steps.v.outputs.ver }}'
@@ -47,6 +69,7 @@ jobs:
 
   prepare:
     name: Prepare (Format, Analyze & CA Bundle)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_run_id == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -313,4 +336,111 @@ jobs:
           tag_name: v${{ needs.version.outputs.ver }}
           name: BlueClash v${{ needs.version.outputs.ver }}
           body: "BlueClash v${{ needs.version.outputs.ver }}（Android · Windows · macOS）：独立品牌重构版本，全平台独立包名、安装目录、可执行文件与系统服务；全新极简几何帆影图标；主题皮肤扩充至 34 套，新增萌系治愈系列（玉桂狗、美乐蒂、库洛米、布丁狗）与经典游戏系列（仙剑奇侠传、过山车大亨、方块世界、海拉鲁圣殿、口袋冒险、无人岛物语），含专属动态背景、电源徽章与桌面外层原生标题栏换肤。"
+          files: ./dist/*
+
+  republish:
+    name: Republish Existing Run Artifacts
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_run_id != '' }}
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.publish_run_id }}
+          github-token: ${{ github.token }}
+          path: ./parts
+          pattern: 'custom-*'
+          merge-multiple: false
+      - id: merge
+        name: Merge Manifests & Verify Checksums
+        env:
+          APP_VER: '${{ inputs.publish_version }}'
+          ALLOW_PARTIAL: '${{ inputs.allow_partial }}'
+          NOTES_OVERRIDE: '${{ inputs.release_notes }}'
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, shutil, sys
+
+          ver = os.environ['APP_VER'].strip().lstrip('v')
+          if not ver:
+              sys.exit('publish_version is required when publish_run_id is set')
+          allow_partial = os.environ.get('ALLOW_PARTIAL', '').lower() == 'true'
+          parts = sorted(p for p in pathlib.Path('parts').iterdir() if p.is_dir())
+          expected_dirs = {
+              'custom-android-arm64',
+              'custom-windows-amd64',
+              'custom-macos-arm64',
+              'custom-macos-amd64',
+          }
+          found_dirs = {p.name for p in parts}
+          if not found_dirs:
+              sys.exit('No custom-* artifacts found in target run')
+          missing = expected_dirs - found_dirs
+          if missing and not allow_partial:
+              sys.exit(f'Missing build artifacts: {sorted(missing)}')
+
+          out = pathlib.Path('dist')
+          out.mkdir(parents=True, exist_ok=True)
+          entries = []
+          seen = set()
+          commits = set()
+          for d in parts:
+              mf = d / 'manifest.json'
+              if not mf.exists():
+                  sys.exit(f'Missing manifest.json in {d}')
+              data = json.loads(mf.read_text(encoding='utf-8'))
+              for entry in data['artifacts']:
+                  if entry['version'] != ver:
+                      sys.exit(f'Version mismatch in {d}: {entry["version"]} != {ver}')
+                  commits.add(entry['commit'])
+                  name = entry['name']
+                  if name in seen:
+                      sys.exit(f'Duplicate artifact: {name}')
+                  seen.add(name)
+                  src = d / name
+                  h = hashlib.sha256()
+                  with src.open('rb') as f:
+                      for chunk in iter(lambda: f.read(1 << 20), b''):
+                          h.update(chunk)
+                  digest = h.hexdigest()
+                  size = src.stat().st_size
+                  if digest != entry['sha256']:
+                      sys.exit(f'SHA256 mismatch for {src}: {digest} != {entry["sha256"]}')
+                  if size != entry['size']:
+                      sys.exit(f'Size mismatch for {src}: {size} != {entry["size"]}')
+                  shutil.copy2(src, out / name)
+                  entries.append(entry)
+
+          if len(commits) != 1:
+              sys.exit(f'Expected single commit across artifacts, got: {sorted(commits)}')
+          target_commit = next(iter(commits))
+          entries.sort(key=lambda e: e['name'])
+          checksums_name = f'BlueClash-{ver}-SHA256SUMS'
+          sums_text = ''.join(f'{e["sha256"]}  {e["name"]}\n' for e in entries)
+          (out / checksums_name).write_text(sums_text, encoding='utf-8')
+          (out / 'SHA256SUMS.txt').write_text(sums_text, encoding='utf-8')
+          (out / 'manifest.json').write_text(
+              json.dumps({'checksums': checksums_name, 'artifacts': entries}, indent=2) + '\n',
+              encoding='utf-8',
+          )
+          notes = os.environ.get('NOTES_OVERRIDE', '').strip()
+          if not notes:
+              platforms = ', '.join(sorted(found_dirs))
+              notes = f'BlueClash v{ver}（已包含产物：{platforms}）。'
+              if missing:
+                  notes += f'\n\n暂缺：{", ".join(sorted(missing))}（托管 runner 排队取消，待恢复后补发）。'
+          pathlib.Path('release_body.md').write_text(notes + '\n', encoding='utf-8')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out_f:
+              out_f.write(f'ver={ver}\ncommit={target_commit}\n')
+          print(sums_text)
+          PY
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.merge.outputs.ver }}
+          target_commitish: ${{ steps.merge.outputs.commit }}
+          name: BlueClash v${{ steps.merge.outputs.ver }}
+          body_path: release_body.md
+          make_latest: 'true'
           files: ./dist/*
