@@ -436,10 +436,10 @@ jobs:
               out_f.write(f'ver={ver}\ncommit={target_commit}\n')
           print(sums_text)
           PY
+      # Omit target_commitish: GITHUB_TOKEN gets 403 when an older commit differs under .github/workflows/.
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.merge.outputs.ver }}
-          target_commitish: ${{ steps.merge.outputs.commit }}
           name: BlueClash v${{ steps.merge.outputs.ver }}
           body_path: release_body.md
           make_latest: 'true'
